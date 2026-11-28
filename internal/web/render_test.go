@@ -770,14 +770,7 @@ func checkRowRolesAndLabels(t *testing.T, table *html.Node) {
 	walk(table)
 }
 
-// TestCandidateRowsOfferNoActionOnAHardRefusal checks what a candidate row
-// offers.
-//
-// The action follows the reason. A release refused on principle gets no
-// button at all — offering to download a camrip or a blacklisted hash
-// undoes the decision the product exists to make — and a release refused on
-// quality gets a button that says out loud that it is an overrule.
-func TestCandidateRowsOfferNoActionOnAHardRefusal(t *testing.T) {
+func TestCandidateRowsOfferDownloadForEveryRelease(t *testing.T) {
 	s := &Server{tmpl: mustTemplates(t), log: discardLogger()}
 
 	detail := detailFor(sampleRequest(), nil, nil, 0, time.Now(), "")
@@ -832,19 +825,17 @@ func TestCandidateRowsOfferNoActionOnAHardRefusal(t *testing.T) {
 		t.Fatalf("the candidate table has %d rows, want 4", len(rows))
 	}
 
-	if len(rows[0].buttons) != 1 || rows[0].buttons[0] != "Скачать это" {
-		t.Errorf("a release nothing refused offers %v; it offers «Скачать это»", rows[0].buttons)
-	}
-	if len(rows[1].buttons) != 1 || rows[1].buttons[0] != "Скачать всё равно" {
-		t.Errorf("a release refused on quality offers %v; it offers «Скачать всё равно»", rows[1].buttons)
-	}
-	for i, want := range map[int]string{0: "Скачать это: Матрица 1080p", 1: "Скачать всё равно: Матрица 720p", 3: "Скачать всё равно: Матрица 480p"} {
-		if len(rows[i].names) != 1 || rows[i].names[0] != want {
+	for i, title := range []string{"Матрица 1080p", "Матрица 720p", "Матрица CAMRip", "Матрица 480p"} {
+		label := "Скачать всё равно"
+		if i == 0 {
+			label = "Скачать это"
+		}
+		if len(rows[i].buttons) != 1 || rows[i].buttons[0] != label {
+			t.Errorf("candidate %d buttons = %v, want %q", i+1, rows[i].buttons, label)
+		}
+		if want := label + ": " + title; len(rows[i].names) != 1 || rows[i].names[0] != want {
 			t.Errorf("candidate %d button names = %v, want %q", i+1, rows[i].names, want)
 		}
-	}
-	if len(rows[2].buttons) != 0 {
-		t.Errorf("a release refused on principle offers %v; it offers nothing at all", rows[2].buttons)
 	}
 	if !strings.Contains(rows[2].class, "refused") {
 		t.Errorf("a refused row has class %q; want refused", rows[2].class)

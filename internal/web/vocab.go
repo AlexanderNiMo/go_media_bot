@@ -101,12 +101,7 @@ var reasonLabels = map[string]string{
 	"not_an_update":      "не обновление текущего пака",
 }
 
-// hardReasons are the reasons a release is refused on principle.
-//
-// The difference matters to the person choosing: a release refused because it
-// is a camrip or because it is already in the blacklist is one the interface
-// should not offer at all, while a release refused for having two seeders
-// instead of three is one they may reasonably want anyway.
+// hardReasons are highlighted as danger in the candidate list.
 var hardReasons = map[string]bool{
 	"excluded_source":    true,
 	"resolution_too_low": true,
@@ -137,10 +132,6 @@ func reasonLabel(stored string) string {
 }
 
 // reasonTone is the severity of a rejection reason.
-//
-// "danger" is a refusal on principle: the interface offers no way to pick the
-// release. "warn" is a refusal on quality: the release is worse than the
-// policy asks for, and the person may want it anyway.
 func reasonTone(stored string) string {
 	code, _ := splitReason(stored)
 	switch {
@@ -204,65 +195,16 @@ func reasonText(stored string, c storage.Candidate, parsed release.Parsed) strin
 	return label
 }
 
-// reasonAllowsOverride reports whether a refused release may still be picked.
-//
-// The hard reasons are refusals the selector makes on principle — a camrip, a
-// blacklisted hash, a release with Russian subtitles and no Russian audio —
-// and offering to download one of those would undo the decision the product
-// exists to make.
-//
-// Everything else may be overruled: a release refused for having two seeders
-// instead of three is one the person may reasonably want anyway. A reason
-// that was never recorded is on that side too — nothing refused it, so there
-// is nothing to overrule.
-func reasonAllowsOverride(stored string) bool {
-	code, _ := splitReason(stored)
-	return !hardReasons[code]
-}
-
-// pickAction is what the interface offers on a candidate row.
-//
-// The action follows the reason, and it is one decision rather than two: the
-// button the page shows and the pick the endpoint accepts are the same
-// question, and a rule that lives only in the markup is a rule with no
-// teeth.
 type pickAction struct {
-	// Label is the button's text. Empty means there is no button at all.
-	Label string
-	// Secondary marks the softer of the two buttons: the release was
-	// refused on quality, and the person may overrule that.
+	Label     string
 	Secondary bool
 }
 
-// candidatePick decides what a candidate row offers.
-//
-// Three cases, and the third is the one the interface used to get wrong:
-//
-//   - Nothing refused it, so the ordinary «Скачать это».
-//   - It was refused on quality, so «Скачать всё равно» — dimmer, and it
-//     says out loud that it is an overrule of the policy.
-//   - It was refused on principle, so no button at all. Offering to
-//     download a camrip or a blacklisted hash undoes the decision the
-//     product exists to make.
 func candidatePick(stored string) pickAction {
-	code, _ := splitReason(stored)
-	switch {
-	case code == "":
+	if code, _ := splitReason(stored); code == "" {
 		return pickAction{Label: "Скачать это"}
-	case !reasonAllowsOverride(stored):
-		return pickAction{}
-	default:
-		return pickAction{Label: "Скачать всё равно", Secondary: true}
 	}
-}
-
-// canPick reports whether a candidate may be picked at all.
-//
-// The endpoint asks the same question the row asks, and gets the same
-// answer: a release refused on principle is not downloadable through the
-// interface, whatever the page shows.
-func canPick(stored string) bool {
-	return candidatePick(stored).Label != ""
+	return pickAction{Label: "Скачать всё равно", Secondary: true}
 }
 
 // splitReason separates the machine code from the detail sentence.
