@@ -1353,26 +1353,6 @@ func (s *Server) handlePickCandidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The page offers no button on a release the selector refused on
-	// principle, and the endpoint agrees: a hidden button is not a rule.
-	// Without this check, one POST would download a camrip or a blacklisted
-	// hash, and the refusal the product exists to make would be a suggestion.
-	candidate, err := s.candidateByRank(r.Context(), id, rank)
-	if err != nil {
-		if errors.Is(err, storage.ErrNoSuchCandidate) {
-			http.Error(w, "такого кандидата нет (rank="+strconv.Itoa(rank)+")", http.StatusNotFound)
-			return
-		}
-		s.fail(w, r, err)
-		return
-	}
-	if !canPick(candidate.RejectionReason) {
-		s.log.Warn("refused a pick of a release refused on principle",
-			"request", id, "rank", rank, "reason", candidate.RejectionReason)
-		http.Error(w, "этот релиз отклонён по правилам и не может быть выбран", http.StatusForbidden)
-		return
-	}
-
 	if _, err := s.store.MarkPicked(r.Context(), id, rank); err != nil {
 		if errors.Is(err, storage.ErrNoSuchCandidate) {
 			http.Error(w, "такого кандидата нет (rank="+strconv.Itoa(rank)+")", http.StatusNotFound)
@@ -1392,23 +1372,6 @@ func (s *Server) handlePickCandidate(w http.ResponseWriter, r *http.Request) {
 
 	s.flash(w, r, "Выбрано. Загрузка начнётся через несколько секунд.", "ok")
 	s.seeOther(w, r, fmt.Sprintf("/requests/%d", id))
-}
-
-// candidateByRank returns the candidate with the given rank.
-//
-// The list is short — it is what one search returned — and reading it is
-// cheaper than a store method for a lookup the web does once per pick.
-func (s *Server) candidateByRank(ctx context.Context, requestID int64, rank int) (storage.Candidate, error) {
-	candidates, err := s.store.ListCandidates(ctx, requestID)
-	if err != nil {
-		return storage.Candidate{}, fmt.Errorf("list the candidates: %w", err)
-	}
-	for _, c := range candidates {
-		if c.Rank == rank {
-			return c, nil
-		}
-	}
-	return storage.Candidate{}, storage.ErrNoSuchCandidate
 }
 
 // handleEditYear records a corrected year for the request's media row.

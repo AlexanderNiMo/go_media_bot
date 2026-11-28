@@ -152,9 +152,7 @@ tr.unread td { font-weight: 500; }
 .state.skipped,
 .state.pending { color: var(--m-text-muted); }
 
-/* A rejection reason. The tone says whether the release was refused on
-   principle — a camrip, a blacklisted hash — or merely on quality, which is
-   the difference between a row with no action and a row with one. */
+/* Severity of the automatic selector's rejection reason. */
 .reason { display: inline-block; }
 .reason.danger { color: var(--m-danger); }
 .reason.warn { color: var(--m-warn); }

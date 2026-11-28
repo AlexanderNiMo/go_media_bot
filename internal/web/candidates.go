@@ -64,10 +64,7 @@ type candidateRow struct {
 	ReasonTone  string
 	ReasonTitle string
 
-	// Pick is the action the row offers. A refused-on-principle row has
-	// no action at all, and Refused says so.
-	Pick    pickAction
-	Refused bool
+	Pick pickAction
 }
 
 // candidateRows turns the stored candidates into the rows the table shows.
@@ -105,7 +102,6 @@ func candidateRowFor(c storage.Candidate, p release.Profile) candidateRow {
 		ReasonTone:     reasonTone(c.RejectionReason),
 		ReasonTitle:    c.RejectionReason,
 		Pick:           candidatePick(c.RejectionReason),
-		Refused:        !canPick(c.RejectionReason),
 	}
 
 	// Nothing refused it. A candidate is a refusal by definition, but a
