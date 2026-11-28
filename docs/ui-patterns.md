@@ -1,134 +1,109 @@
-# UI patterns
+# Компоненты интерфейса
 
-One screenshot per pattern, written **after** the implementation.
+Здесь собраны действующие правила интерфейса. Снимки экрана иллюстрируют раскладку на момент проверки 4 ноября 2026 года.
 
-The [closed plan](ui-ux-plan.md) records deferred work and known limitations; the
-[completed plan](ui-ux-completed.md) records shipped work and verification.
-This file records the implemented interface patterns. A pattern here is a
-piece of the interface with rules of its own — a component, not a page.
+[Архив плана](ui-ux-plan.md) описывает отложенные задачи и известные ограничения. В [отчёте о выполненных работах](ui-ux-completed.md) перечислены готовые изменения и результаты проверок.
 
 ---
 
-## The candidate table
+## Навигация и тема
 
-![The candidate table on a laptop](patterns/candidate-table-desktop.png)
+На компьютере боковая панель при первом посещении показывает значки (`data-sidebar="icons"`, ширина 3,5 rem). Режим `open` показывает подписи и занимает 16 rem. При ширине окна до 768 px панель открывается поверх содержимого. В режиме `icons` на мобильном экране панель находится за краем окна и скрыта от вспомогательных технологий через `aria-hidden`. Настольная панель со значками остаётся доступной. Выбор сохраняется в `localStorage["mediad.sidebar"]`, при сохранённом `closed` применяется режим по умолчанию, а следующий выбор перезаписывает сохранённое значение.
 
-![The candidate table on a phone](patterns/candidate-table-mobile.png)
+В режиме значков подменю настроек скрыто. Все вкладки доступны на самой странице настроек. Значок переключателя задаёт CSS через `::before`. Поведение определяют [layout.html](../internal/web/views/layout.html), [settings.html](../internal/web/views/settings.html) и [style.css](../internal/web/views/static/style.css).
 
-**What it is.** The releases a person chooses from when the selector
-refused all of them. It is the one place in the product where somebody
-decides whether the bot understood them.
+Тема применяется до первой отрисовки. Скрипт читает `localStorage["mediad.theme"]` и устанавливает `data-theme` на `<html>`. Вариант «Как в системе» удаляет атрибут, после чего Pico использует `prefers-color-scheme`.
 
-`internal/web/views/request.html`, the rows built by
-`internal/web/candidates.go`, the words in `internal/web/vocab.go`.
+## Область просмотра и фильтры
 
-**The rule.** A row shows what the release *is* and not only why it was
-refused. «Нет русской дорожки» is an answer only if the reader can see
-what the release actually has.
+Администратор всегда видит «Все», включая запросы без подписчиков. Для остальных по умолчанию включено «Мои», то есть запросы, за которыми следит пользователь. Переключатель «Все» расширяет список. Область просмотра задаёт `applyScope` в [handlers.go](../internal/web/handlers.go). Передавай её в запросе к `/fragments/active`, чтобы опрос сохранил выбранный список.
 
-| Column | What it carries |
+Панель показывает три группы — «Качается», «Ищет» и «Ждёт выбора». Для каждой выполняется отдельный запрос к БД, чтобы заполненная группа не вытесняла остальные. Фильтр периода применяется к разделу «Недавно». Группы определяет `dashboardBuckets` в [views.go](../internal/web/views.go).
+
+Формы фильтров располагаются рядом. Каждая строка фильтров отправляет собственный GET-запрос и передаёт значения соседней строки через скрытые поля. Тесты `TestDashboardFilterFormsCarryEveryControl` и `TestNoPageNestsAForm` проверяют поля и отсутствие вложенных форм. Браузер отбрасывает внутреннюю форму при разборе HTML и тем самым меняет владельца её кнопок.
+
+## Подтверждение отмены
+
+Действие отмены в таблице — ссылка на `GET /requests/{id}/cancel`. Эта страница показывает последствия по текущей записи запроса. В `cancelConsequences` состояние `ongoing` даёт предупреждение о сохранении эпизодов. Для остальных состояний наличие `QbitHash` даёт предупреждение об удалении торрента и файлов, отсутствие хеша — сообщение, что загрузка ещё не началась. Между показом предупреждения и подтверждением состояние может измениться. [views.go](../internal/web/views.go)
+
+Подтверждение отправляет POST. Функция `cancelRequest` проверяет хеш в состоянии рабочего процесса. При наличии хеша она удаляет торрент с параметром `DeleteFiles: !state.Monitoring`. Обычная незавершённая загрузка удаляется вместе с файлами. У отслеживаемого сезона файлы сохраняются. [workflow.go](../internal/request/workflow.go)
+
+`TestCancelActionsLeadToTheCancelRoute` проверяет действие из таблицы. `TestCancelAsksBeforeItCancels` проверяет предупреждение, а `TestCancelDuringDownloadRemovesTheTorrent` и `TestCancelWhileWaitingKeepsTheEpisodes` проверяют отмену в рабочем процессе.
+
+## Пути в шаблонах
+
+Функция `path` работает со значениями аргументов. Вложенное выражение внутри строкового аргумента остаётся текстом и попадает в URL. Добавляй динамическую часть отдельным действием шаблона.
+
+```gotemplate
+{{path $.BasePath "/requests/"}}{{.ID}}
+{{path $.BasePath "/requests/"}}{{.ID}}/cancel
+{{path $.BasePath "/add/tv/"}}{{$.Show.TMDBID}}/{{.Number}}
+```
+
+Внутри `range` и `with` текущий объект меняется. Для обращения к полю корневого объекта используй `$`. Проверяй пути с префиксом и запускай `TestRequestPagesRenderPopulated`. [render.go](../internal/web/render.go)
+
+## Таблица кандидатов
+
+![Таблица кандидатов на ноутбуке](patterns/candidate-table-desktop.png)
+
+![Таблица кандидатов на телефоне](patterns/candidate-table-mobile.png)
+
+Когда автоматический подбор отклоняет все релизы, человек может выбрать раздачу самостоятельно. По этой таблице он судит, правильно ли бот понял запрос.
+
+Шаблон таблицы находится в `internal/web/views/request.html`, строки формируются в `internal/web/candidates.go`, подписи заданы в `internal/web/vocab.go`.
+
+**Что показывает строка.** Причина отказа приводится рядом с характеристиками релиза. Например, чтобы оценить отказ «нет русской дорожки», нужно видеть, какая озвучка обнаружена.
+
+| Столбец | Содержимое |
 |---|---|
-| Релиз | the name, clamped to two lines, with the rank, the tracker and the infohash under it |
-| Качество | the resolution and the source — «1080p · BluRay» |
-| Аудио | the tier of the Russian audio, the studio that decided it, and the word in the name that settled it (in the tooltip) |
-| Размер | the size, as a person reads one |
-| Сидеры | the count — «—» when the indexer never reported it, which is not the same as zero |
-| Причина | why it was refused, in Russian, with the release's own numbers («мало сидеров: 2») |
-| Действие | the pick, and it follows the reason |
+| Релиз | Название занимает до двух строк. Под ним указаны место в списке, трекер и хеш торрента (infohash). |
+| Качество | Разрешение и источник, например «1080p · BluRay». |
+| Аудио | Категория русской озвучки, студия, по которой её определили, и подсказка со словом из названия, повлиявшим на оценку. |
+| Размер | Объём раздачи в удобных для чтения единицах. |
+| Сидеры | Число сидеров. Прочерк «—» означает, что индексатор не сообщил их число. Если сидеров нет, таблица показывает «0». |
+| Причина | Причина отказа на русском с данными самой раздачи, например «мало сидеров: 2». |
+| Действие | Кнопка ручного выбора. Её подпись зависит от наличия причины отказа. |
 
-**Three rules the table holds to.**
+**Правила таблицы**
 
-1. **The action follows the reason.** A release refused on principle — a
-   camrip, a blacklisted hash, a release with Russian subtitles and no
-   Russian audio — has no button at all. Its text retains full contrast. A release
-   refused on quality gets «Скачать всё равно», which says out loud that it
-   is an overrule of the policy. The endpoint asks the same question the
-   row asks, so a hidden button is not a rule with no teeth.
-2. **The best of the refusals is first.** The list is ordered by the
-   selector's own score, so the release worth overruling the rules for is
-   the one at the top, and the camrip is at the bottom.
-3. **The facts are read out of the name, not stored.** The resolution, the
-   source, the audio tier, the studio and the deciding marker come from
-   `release.Parse` and `release.DetectAudio` — the selector's own
-   functions — at render time. A stored copy would be a second copy of the
-   rules, free to disagree with the first.
+1. **Любую раздачу из списка можно выбрать вручную.** Для отклонённого релиза кнопка подписана «Скачать всё равно». Это касается и съёмки с экрана, и хеша из чёрного списка, и раздачи с русскими субтитрами без русской озвучки. Причина остаётся видна, текст строки сохраняет полный контраст. Сервер принимает ручной выбор независимо от причины отказа. Если причина не указана, кнопка подписана «Скачать это».
+2. **Наиболее подходящие релизы идут первыми.** Кандидаты отсортированы по оценке автоматического подбора. Раздача, ради которой стоит отступить от требований, окажется выше съёмки с экрана.
+3. **Характеристики извлекаются из названия.** При выводе страницы функции подбора `release.Parse` и `release.DetectAudio` определяют разрешение, источник, категорию озвучки, студию и признак, который повлиял на вывод. Отдельная копия этих данных в хранилище могла бы разойтись с правилами подбора.
 
-**The reason's numbers belong to the release.** «2 сидера» is what this
-release has. The threshold it missed is the policy's, and the policy is on
-the same page, in «Требования». A threshold stored with the candidate
-would be a second copy of the rule, and it would go stale the moment the
-rule changed.
+**Числа в причине отказа относятся к раздаче.** «2 сидера» — число сидеров конкретного релиза. Порог задают правила подбора, он указан в разделе «Требования» на той же странице. Если записать порог вместе с кандидатом, число устареет при следующем изменении правила.
 
-**On a phone** the table becomes a card: the release name is the card's
-heading, the quality and the audio share a line, the size and the seeders
-share a line, the reason takes a line of its own, and the pick is a
-full-width button a thumb can reach. One DOM either way — the stylesheet
-chooses the rendering — so the data is in the page once and a screen
-reader announces it once.
+**Когда ширина контейнера `main` не превышает 60 rem**, каждая строка становится карточкой. Название релиза служит заголовком. Качество и аудио занимают одну строку, размер и сидеры — следующую, а причину отказа выводят отдельно. Кнопка выбора занимает всю ширину, чтобы до неё можно было дотянуться большим пальцем. Таблица и карточки используют одни и те же элементы DOM. Вид выбирает таблица стилей, поэтому программа экранного доступа зачитывает данные один раз.
 
+## Таблицы на узком экране и лента событий (этап 3)
 
-## Narrow tables and the event timeline (Phase 3)
+![События с длинными описаниями на телефоне](patterns/events-mobile.png)
 
-![Events on a phone, with long detail text](patterns/events-mobile.png)
+![Приглашения и настройки на телефоне](patterns/settings-mobile.png)
 
-![Invitations and settings on a phone](patterns/settings-mobile.png)
+Для таблиц используй класс `table-cards`. Класс `cards` задаёт сетку результатов поиска. У каждой таблицы данных одна структура DOM. Таблица, строки, ячейки и заголовки имеют явные роли, а ячейки — атрибут `data-label`. Раскладка `table-cards` переключается по ширине контейнера `main` с порогом 60 rem. Это учитывает доступное место и на планшете, и при открытой боковой панели. На телефоне события образуют ленту с вертикальной чертой. Длинное описание переносится на следующие строки целиком. Машинные коды доступны в разделе «Расширенное».
 
-All data tables retain one DOM with explicit table/row/cell/header roles and
-`data-label` on cells. The existing `table-cards` layout now follows the width
-of `main` through a 60 rem container query: an open sidebar and a tablet both
-leave less room than the viewport suggests. On phones, event entries have a
-vertical rule and their full detail wraps; machine codes remain in «Расширенное».
+При ширине до 768 px включительно постер располагается над заголовком. Характеристики, элементы выбора и элементы строки копирования приглашения выстраиваются вертикально. Метки состояний можно прокручивать по горизонтали. На мобильном экране область нажатия занимает 44 px. Рамка фокуса видна как у самих элементов управления, так и у охватывающих их подписей. При ширине до 767 px включительно изображения в поиске и заголовках загружаются с размером `w185` через тот же прокси постеров. Сохраняются резервный вариант для настольного экрана и префикс пути установки.
 
-Headers stack the poster above the title at ≤768 px. Facts, selects and the
-invitation copy row stack; state pills scroll horizontally. Controls have
-44 px mobile targets, and visible focus follows both controls and wrapping
-labels. Search/header pictures select `w185` at ≤767 px through the same poster
-proxy, retaining the existing desktop fallback and deployment prefix.
+На снимках показаны страницы с тестовыми данными при ширине 375 px. В Chrome без графического окна раскладку проверили при ширине 320, 375, 768, 1024 и 1440 px, в обеих темах и обоих состояниях боковой панели на компьютере. В примерах использовали в том числе заведомо длинные пути и описания событий. Для оценки работы с Safari и VoiceOver и удобства для пользователей нужны отдельные проверки.
 
-Screenshots use rendered fixtures at 375 px. Layout checks in headless Chrome
-covered 320 / 375 / 768 / 1024 / 1440 px, light/dark and both desktop sidebar
-states, including deliberately long paths and event details. These checks do
-not substitute for Safari/VoiceOver or a user study.
+## Пустые списки и дальнейшие действия (этап 4)
 
+![Пустая главная страница с фильтрами при ширине 320 px](patterns/empty-dashboard-mobile.png)
 
-## Empty lists and recovery (Phase 4)
+Сообщение описывает видимый пользователю список и учитывает выбранные фильтры. Например, в разделе «Мои» может не быть запросов, хотя у других людей они есть. На главной всегда доступны ссылки на поиск и справку. Сброс фильтров сохраняет выбор «Мои» или «Все». Сообщения в разделах учитывают и ручной выбор раздачи, и автоматическое ожидание новых эпизодов.
 
-![Empty dashboard with filters at 320 px](patterns/empty-dashboard-mobile.png)
+Если на странице всех запросов фильтр по состоянию даёт пустой список, можно показать запросы во всех состояниях. Поиск предлагает попробовать оригинальное или более короткое название. На странице уведомлений объясняется, какие сообщения там появятся. Если у сериала нет сезонов, можно вернуться к поиску. Если у запроса с ручным выбором пуст список кандидатов, страница указывает на форму загрузки торрент-файла или добавления ссылки. Причину отсутствия кандидатов интерфейс не предполагает. Отправка формы с пустыми полями удаляет прикреплённую ссылку. Поиск при этом не возобновляется. Пустой список уведомлений означает, что все полученные сообщения прочитаны или ни одного ещё не было.
 
-Empty messages describe the visible list, not the whole installation. The
-«Мои» scope can be empty while other people have requests. The dashboard always
-provides search/help links; its filter reset retains the current scope. Bucket
-messages account for both manual choice and automatic waiting for new episodes.
+На снимке показана страница с тестовыми запросами. Семь изменённых страниц проверили в Chrome без графического окна при ширине 320 и 1440 px в светлой и тёмной темах (28 сочетаний). Ни в одном случае страница не вышла за границы окна. На момент этой проверки оставались открытыми проверка с программой экранного доступа и измерение контраста.
 
-The all-requests page offers all states when a state filter yields nothing.
-Search suggests an original or shorter title; notifications explain what will
-appear; a show without seasons offers a return to search. A manual request with
-no candidates points to the existing upload/link form without guessing why the
-candidate list is empty. Submitting empty fields removes the attached link;
-it does not resume searching. An empty notification inbox means there are no
-unread messages, not that no notifications have ever arrived.
+## Периодическое обновление главной страницы (этап 5)
 
-The screenshot uses a rendered fixture, not live requests. Headless Chrome
-checked seven changed pages at 320 / 1440 px in light/dark (28 combinations),
-with no document overflow. Screen-reader and measured contrast checks remain open.
+Видимая главная страница запрашивает данные каждые три секунды. Пока вкладка скрыта, запросы пропускаются. После возвращения обновления продолжаются со следующего интервала, без попытки наверстать пропущенные. Если ответ ещё не получен, повторный запрос не ставится в очередь.
 
+Ответ `/fragments/active` содержит таблицы и счётчики с `hx-swap-oob="true"`. Инициатор опроса использует `hx-swap="none"`, поэтому состояние раскрытия разделов сохраняется. Тест `TestTheFragmentCarriesTheBucketsOutOfBand` проверяет, что идентификаторы фрагментов совпадают с целями на странице. [fragments.html](../internal/web/views/fragments.html)
 
-## Dashboard polling (Phase 5)
+Таблицы и счётчики, в которых ничего не изменилось, сохраняют прежние узлы DOM. Когда таблица изменилась, после всех замен фрагментов вне основного элемента (OOB) фокус возвращается на прежнюю ссылку запроса. Ссылка определяется по URL и ячейке, поэтому фокус на действии «выбрать» сохраняется отдельно от фокуса на названии. Это работает и при переходе запроса в другой раздел. Если строка исчезла или целевой раздел свёрнут, фокус возвращается на заголовок исходного раздела. Положение прокрутки восстанавливается в пределах документа. Фильтры и элементы раскрытия разделов не входят в заменяемые фрагменты.
 
-Visible dashboards poll every three seconds; hidden tabs skip ticks and resume
-on the next tick without catching up. Requests in flight drop repeated triggers.
-Unchanged tables/counts retain their DOM nodes. Changed tables restore the
-focused request link after all OOB swaps, matching both its URL and title/action
-cell so «выбрать» stays distinct from the title. This includes a bucket move;
-a vanished row or closed destination returns focus to the original bucket summary. The
-viewport offset is restored within the document's bounds. Filters and bucket
-disclosures remain outside the swaps.
+По просьбе пользователя автоматическое озвучивание обновлений удалено. При обновлении по-прежнему сохраняются фокус и прокрутка. Отдельная область для автоматического объявления статуса больше не используется.
 
-Automatic spoken poll announcements were removed at the user’s request.
-Polling continues to preserve focus and scroll without a live status region.
-
-`TestDashboardPollBrowser` exercises these behaviours with vendored htmx, a local
-fixture server, native Tab and a real background tab. `make test` enables it
-and requires Node and Chrome; direct `go test` needs `MEDIAD_TEST_CHROME`.
-The plan records payload/cache measurements.
-No new visible component needs a screenshot; Safari and live service performance remain unverified.
+`TestDashboardPollBrowser` проверяет это поведение с версией htmx из репозитория, локальным тестовым сервером, обычным нажатием Tab и настоящей фоновой вкладкой. `make test` включает эту проверку и требует Node и Chrome. Для прямого запуска через `go test` нужна переменная `MEDIAD_TEST_CHROME`. В плане приведены результаты измерения объёма ответов и работы кеша. Видимых изменений, для которых понадобился бы новый снимок экрана, на этом этапе не было. Работа в Safari и производительность на действующей установке остаются непроверенными.

@@ -1,309 +1,293 @@
-# Dev overrides for `mediad`.
+# Локальная конфигурация mediad для разработки.
 #
-# Loaded on top of the compiled-in defaults and (optionally) config.yaml when
-# the binary is started without --config. MEDIAD_* env vars override this file
-# in turn, so secrets stay out of YAML.
+# При запуске без --config эти настройки применяются поверх встроенных значений и
+# config.yaml, если он есть. Переменные окружения MEDIAD_* имеют более высокий
+# приоритет, поэтому секреты можно хранить вне YAML.
 #
-# Real file: config_dev.yaml — in .gitignore, copy of this one. Each
-# developer tweaks their own copy without touching the committed template.
+# Скопируйте этот шаблон в config_dev.yaml. Файл указан в .gitignore, у каждого
+# разработчика своя копия.
 #
-# Sections and keys you do not set keep their defaults. Add a key only when
-# you want to override it; the loader fails loudly on typos.
+# Пропущенные параметры сохраняют значения по умолчанию. Указывайте только нужные
+# изменения. Ошибка в названии параметра прервёт загрузку конфигурации.
 
 
 # ---------------------------------------------------------------------------
-# Log
+# Журнал
 # ---------------------------------------------------------------------------
-# slog handler for the whole process.
+# Обработчик slog для всего процесса.
 log:
-  # debug | info | warn | error. Default: info.
+  # Допустимы debug, info, warn и error. По умолчанию info.
   level: debug
-  # text | json. text is friendlier in a dev terminal; json is what
-  # anything log-aggregating would prefer. Default: text.
+  # Формат text удобен для чтения в терминале, json — для сбора и обработки
+  # журналов. По умолчанию text.
   format: text
 
 
 # ---------------------------------------------------------------------------
-# Server
+# Сервер
 # ---------------------------------------------------------------------------
-# The HTTP front door.
+# HTTP-сервер приложения.
 server:
-  # listen address. Default: 0.0.0.0:8081 (8080 is qBittorrent's default
-  # web UI port, and this service is expected to run on the same host).
+  # Адрес прослушивания. По умолчанию 0.0.0.0:8081. На том же хосте порт 8080 обычно
+  # занимает веб-интерфейс qBittorrent.
   # listen: 0.0.0.0:8081
-  # Base URL the app uses to build absolute links in emails and notifications.
-  # Must be reachable from the client; a private localhost only works in dev.
+  # Базовый URL для абсолютных ссылок в письмах и уведомлениях. Адрес должен быть
+  # доступен клиенту. localhost подходит для локальной разработки.
   base_url: http://localhost:8081
-  # URL prefix the interface is mounted under. "" puts it at the host
-  # root; "/mediad" makes it reachable at https://example.com/mediad/...
-  # Templates and the path middleware prepend it to every internal link, so
-  # the same binary serves a single-tenant deployment and one behind a
-  # shared reverse proxy.
+  # Префикс URL веб-интерфейса. При "" он доступен в корне сайта, при "/mediad" — по
+  # адресу https://example.com/mediad/... Шаблоны и обработчик путей добавляют
+  # префикс ко всем внутренним ссылкам. Один бинарный файл подходит как для
+  # отдельной установки, так и для работы за общим обратным прокси.
   # base_path: /mediad
 
 
 # ---------------------------------------------------------------------------
-# Postgres
+# PostgreSQL
 # ---------------------------------------------------------------------------
-# The application's own database, not the two Temporal owns. Migrations are
-# applied by the application on startup; the DSN just has to point at a
-# server where the user has CREATE / DDL.
+# База приложения хранится отдельно от двух баз Temporal. При запуске приложение
+# выполняет миграции. В строке подключения укажите сервер, на котором у пользователя
+# есть права CREATE и другие необходимые права DDL.
 postgres:
-  # DSN, libpq-style. sslmode=disable is fine for a LAN deployment.
+  # Строка подключения в формате libpq. Для локальной сети подходит sslmode=disable.
   dsn: postgres://mediad:***@localhost:5432/mediad?sslmode=disable
-  # Pool size. Default: 10. The repo's request throughput is low, so dev
-  # can drop this if Postgres is short on slots.
+  # Размер пула соединений. По умолчанию 10. При небольшой нагрузке в среде
+  # разработки его можно уменьшить, если на сервере мало свободных соединений.
   max_conns: 5
 
 
 # ---------------------------------------------------------------------------
 # Temporal
 # ---------------------------------------------------------------------------
-# The workflow engine.
+# Движок рабочих процессов.
 temporal:
-  # host:port of the frontend service. Default: localhost:7233.
+  # Адрес и порт службы frontend. По умолчанию localhost:7233.
   host: localhost:7233
-  # Namespace the request workflows run in. Must exist before the worker
-  # starts; the included `make up` creates it. Default: mediad.
+  # Пространство имён рабочих процессов. Оно должно существовать до запуска
+  # обработчика. Команда `make up` создаёт его. По умолчанию mediad.
   namespace: mediad
-  # Task queue workers poll. The server's `make up` also names the worker
-  # process; they have to agree. Default: mediad.
+  # Очередь задач, которую опрашивают обработчики. Её название должно совпадать с
+  # именем очереди в настройках запуска сервера и обработчика. По умолчанию mediad.
   task_queue: mediad
 
 
 # ---------------------------------------------------------------------------
 # TMDB
 # ---------------------------------------------------------------------------
-# The metadata source for search results and season listings. The API key
-# is the only mandatory field; without one, search degrades gracefully
-# ("tmdb.api_key is not set" at startup, every search returns empty).
+# Источник метаданных для поиска и списков сезонов. Для поиска обязателен только
+# ключ API. Без него при запуске появится сообщение «tmdb.api_key is not set», а
+# поиск будет возвращать пустые результаты.
 tmdb:
-  # v3 API key from https://www.themoviedb.org/settings/api.
+  # Ключ API v3 со страницы https://www.themoviedb.org/settings/api.
   api_key: ""
-  # Locale TMDB returns metadata in. Default: ru-RU.
+  # Язык метаданных TMDB. По умолчанию ru-RU.
   # language: ru-RU
-  # In-memory cache TTL for search results. Default: 24h.
+  # Срок хранения результатов поиска в памяти. По умолчанию 24h.
   # cache_ttl: 24h
-  # Optional HTTP CONNECT (http://, https://) or SOCKS5 (socks5://) proxy
-  # for the TMDB client. User info in the URL is sent as proxy creds.
+  # Необязательный прокси для TMDB. Поддерживаются HTTP CONNECT (http://, https://)
+  # и SOCKS5 (socks5://). Учётные данные из URL используются для входа на прокси.
   proxy: ""
 
 
 # ---------------------------------------------------------------------------
 # Plex
 # ---------------------------------------------------------------------------
-# Media server we check before downloading anything — if the title is
-# already in a Plex library, the search loop short-circuits.
+# Перед загрузкой приложение проверяет медиатеку Plex. Если фильм или сезон уже
+# есть, поиск заканчивается.
 plex:
-  # Base URL of the Plex Media Server. Default: http://localhost:32400.
+  # Базовый URL Plex Media Server. По умолчанию http://localhost:32400.
   url: http://192.168.1.107:32400
-  # X-Plex-Token from any Plex page's XML/JSON. Treat as a secret.
+  # Секретный X-Plex-Token из представления XML или JSON любой страницы Plex.
   token: ""
-  # How long the in-memory cache of section names lives. Default: 1h.
+  # Срок хранения имён разделов медиатеки в памяти. По умолчанию 1h.
   # sections_ttl: 1h
-  # How often a running search re-checks Plex for the title. Default: 6h.
+  # Интервал повторной проверки медиатеки во время поиска. По умолчанию 6h.
   # check_ttl: 6h
-  # How long to wait for an item to appear in Plex after the download
-  # watcher declares the torrent done. Default: 6h.
+  # Время ожидания появления файла в Plex после сообщения наблюдателя о завершении
+  # загрузки. По умолчанию 6h.
   # verify_timeout: 6h
 
 
 # ---------------------------------------------------------------------------
-# Indexer
+# Индексатор
 # ---------------------------------------------------------------------------
-# Torrent indexer front end. Prowlarr aggregates every configured tracker
-# behind a single API; torznab talks to a single Jackett indexer; jackett
-# is the multi-indexer path. Empty token would still work for
-# unauthenticated endpoints, but Prowlarr/Jackett require one.
+# Сервис поиска торрентов. Prowlarr объединяет настроенные трекеры за единым API.
+# Режим torznab обращается к одному индексатору Jackett, jackett — к нескольким
+# сразу. Для сервиса без авторизации токен можно оставить пустым. Для Prowlarr и
+# Jackett он нужен.
 indexer:
-  # prowlarr | torznab | jackett. Default: jackett.
+  # Допустимы prowlarr, torznab и jackett. По умолчанию jackett.
   mode: prowlarr
-  # Base URL of the indexer API. Default: http://localhost:9118 (Jackett).
+  # Базовый URL API индексатора. По умолчанию http://localhost:9118 (Jackett).
   base_url: http://192.168.1.107:9696
-  # Prowlarr API key (Settings → General → API Key), or Jackett indexer
-  # feed token. Treat as a secret.
+  # Секретный ключ API Prowlarr (Settings → General → API Key) или токен ленты
+  # индексатора Jackett.
   api_key: ""
-  # Prowlarr only: which indexers to query. Empty means "all enabled in
-  # Prowlarr". When a single tracker is the answer, name it here so an
-  # outage on the rest does not stall the search.
+  # Только для Prowlarr. Пустой список означает все включённые индексаторы. Если
+  # нужен один трекер, укажите его идентификатор, чтобы сбои остальных не
+  # задерживали поиск.
   # indexer_ids: []
-  # Per-second rate cap on the indexer. The server fans out across
-  # several task-queue partitions and can burst above the configured
-  # average, so leave headroom: 0.25 req/s is the default for exactly
-  # this reason. A burst that trips a tracker's rate limit gets the IP
-  # banned, not merely slowed down.
+  # Максимальное число запросов к индексатору в секунду. Сервер распределяет задачи
+  # между разделами очереди, поэтому кратковременная частота запросов может
+  # превысить среднюю. Значение по умолчанию 0.25 запроса/с оставляет запас. За
+  # превышение лимита трекер может заблокировать IP-адрес.
   # rate_per_second: 0.25
-  # In-memory cache TTL for the indexer caps (categories, supported
-  # search params). Default: 24h.
+  # Срок хранения в памяти возможностей индексатора (категорий и параметров поиска).
+  # По умолчанию 24h.
   # caps_ttl: 24h
 
 
 # ---------------------------------------------------------------------------
 # qBittorrent
 # ---------------------------------------------------------------------------
-# Torrent client. SavePath is deliberately not here: the client owns the
-# download location and the user is expected to configure per-category
-# paths in the qBittorrent UI.
+# Торрент-клиент. Базовый каталог загрузки и каталоги категорий настраиваются в
+# веб-интерфейсе qBittorrent. Ниже можно отдельно указать пути для фильмов и
+# сериалов.
 qbittorrent:
-  # Base URL of the Web UI. Default: http://localhost:8080. The port is
-  # the Web UI port, not the BitTorrent listen port.
+  # Базовый URL веб-интерфейса. По умолчанию http://localhost:8080. Укажите порт
+  # веб-интерфейса, а не порт соединений BitTorrent.
   url: http://192.168.1.107:8113
-  # Bearer token for qBittorrent 5.1+. When set it takes precedence over
-  # the username and password, and no login request is made at all —
-  # which also removes the failure mode where repeated failed logins get
-  # the client's IP banned.
+  # Bearer-токен для qBittorrent 5.1 и новее. Он имеет приоритет перед именем
+  # пользователя и паролем. При использовании токена клиент пропускает вход по
+  # паролю, поэтому повторные ошибки входа не приведут к блокировке IP-адреса.
   api_key: ""
-  # Legacy session login. Only used when api_key is empty.
+  # Вход по имени и паролю для старых версий. Используется при пустом api_key.
   username: ""
   password: ""
-  # qBittorrent category assigned to new torrents. Default: mediad.
+  # Категория новых торрентов в qBittorrent. По умолчанию mediad.
   # category: mediad
-  # How often the download watcher polls the client. Default: 30s.
+  # Интервал опроса клиента наблюдателем за загрузками. По умолчанию 30s.
   # poll_interval: 30s
-  # Per-type save paths. Either may be empty, in which case qBittorrent's
-  # own default takes over for that media type — the two fields are
-  # independent, not coupled.
+  # Каталоги для фильмов и сериалов задаются независимо. Если значение пустое,
+  # qBittorrent использует свой каталог по умолчанию для соответствующего типа.
   # save_path_movies: /downloads/movies
   # save_path_series: /downloads/tv
-  # qBittorrent's "Download in sequential order" add-option (URL
-  # param: seqdl). Pieces are fetched in order from the start, so the
-  # file becomes playable while the rest is still being grabbed.
-  # Both flags are off by default so a deployment that does not want
-  # either can leave the section empty. Default: false.
+  # Параметр qBittorrent «Download in sequential order» (seqdl) включает загрузку
+  # частей по порядку, начиная с первой.
+  # Файл можно начать воспроизводить ещё во время загрузки. По умолчанию этот и
+  # следующий параметры выключены (false), поэтому их можно опустить.
   # sequential_download: false
-  # qBittorrent's "Download first and last pieces first" add-option
-  # (URL param: flacp). The first and last pieces land first, which
-  # lets a media player verify the file integrity (header + footer)
-  # before the bulk arrives. Default: false.
+  # Параметр qBittorrent «Download first and last pieces first» (flacp) задаёт
+  # приоритет первой и последней частям. Проигрыватель сможет проверить заголовок и
+  # конец файла до поступления остальных данных. По умолчанию false.
   # first_last_piece_prio: false
 
 
 # ---------------------------------------------------------------------------
 # Telegram
 # ---------------------------------------------------------------------------
-# Chat front end. Long polling is used rather than webhooks: the service
-# is self-hosted and is not expected to be reachable from the internet.
+# Бот сам запрашивает обновления у Telegram методом длительного опроса (long polling).
+# Ему не нужен публичный адрес для приёма входящих запросов.
 telegram:
-  # false keeps the bot component idle even when a token is set in the
-  # environment. A developer who has TELEGRAM_TOKEN set for another
-  # project can use this to suppress this one. Without a token, the bot
-  # stays quiet regardless of this flag. Default: true.
+  # Значение false отключает бота, даже если в окружении задан TELEGRAM_TOKEN от
+  # другого проекта. Без токена бот остаётся выключенным при любом значении. По
+  # умолчанию true.
   enabled: false
-  # Bot token from @BotFather. Treat as a secret.
+  # Секретный токен бота от @BotFather.
   # token: 123456:bot-token-from-botfather
-  # The bot's @handle as Telegram returns it from getMe. Populated at
-  # startup when token is set; the link-instruction on the settings
-  # page points the user at t.me/<bot_username>. Set by hand here to
-  # override the getMe result when the Telegram API is unreachable but
-  # the deployment still has the answer.
+  # Имя бота (@handle) из ответа Telegram на getMe. Если задан токен, приложение
+  # запрашивает имя при запуске и показывает ссылку t.me/<bot_username> в инструкции
+  # по привязке на странице настроек. При недоступном API Telegram известное имя
+  # можно указать вручную.
   # bot_username: mediad_bot
-  # Optional HTTP CONNECT (http://, https://) or SOCKS5 (socks5://) proxy
-  # for api.telegram.org. User info in the URL is sent as proxy creds.
+  # Необязательный прокси для api.telegram.org. Поддерживаются HTTP CONNECT
+  # (http://, https://) и SOCKS5 (socks5://). Учётные данные из URL используются для
+  # входа на прокси.
   # proxy: socks5://user:pass@127.0.0.1:1080
 
 
 # ---------------------------------------------------------------------------
-# Search
+# Поиск
 # ---------------------------------------------------------------------------
-# The torrent-search loop. There is deliberately no attempt limit: over
-# a two-year horizon any fixed count is reached and then becomes the
-# real deadline. BackoffLadder is what bounds the request rate instead.
+# Цикл поиска торрентов. Запрос может жить два года. Фиксированное число попыток
+# преждевременно завершило бы поиск, поэтому BackoffLadder ограничивает частоту
+# повторов.
 search:
-  # Hard cap on how long a single request keeps trying before going
-  # abandoned. Default: 17520h (2 years).
+  # Максимальное время поиска до перехода запроса в состояние abandoned. По
+  # умолчанию 17520h (2 года).
   # search_deadline: 17520h
-  # Wait between search attempts, scaled by retry count. The first
-  # element is used after the first miss, the second after the second,
-  # and so on — the last element is reused for every retry after the
-  # ladder runs out. Default: [1h, 2h, 4h, 8h, 12h, 24h].
-  # Dev profile: short ladder so a failed search is visible in minutes.
+  # Интервалы повторного поиска. После первой неудачной попытки используется первый
+  # интервал, после второй — второй, а когда список заканчивается — последний. По
+  # умолчанию [1h, 2h, 4h, 8h, 12h, 24h]. Для разработки интервалы сокращены, чтобы
+  # увидеть повторный поиск через несколько минут.
   backoff_ladder: [10s, 20s, 40s, 80s, 160s, 320s]
-  # Random +/- added to NextRunAt so requests created in one batch do
-  # not stay aligned forever and turn every hour into a spike against
-  # the indexer. Default: 10m.
+  # Случайный сдвиг NextRunAt в обе стороны. Он распределяет по времени повторные
+  # попытки для запросов, созданных одновременно, и сглаживает нагрузку на
+  # индексатор. По умолчанию 10m.
   jitter: 1s
-  # How often the workflow polls itself for progress. The UI needs
-  # progress every 30s; the workflow only needs done/stalled/expired.
-  # Polling at 30s for a two-day download would cost ~50k history
-  # events, which is the termination limit. Default: 5m.
+  # Как часто рабочий процесс проверяет ход загрузки. Интерфейс обновляет данные
+  # каждые 30 секунд, а процессу важны завершение, остановка или истечение срока. За
+  # два дня опрос каждые 30 секунд создал бы около 50 тысяч событий — предельный
+  # размер истории Temporal. По умолчанию 5m.
   poll_interval: 5s
-  # Number of history events per workflow execution before
-  # ContinueAsNew rolls the workflow. Default: 5000. A request can
-  # run for two years; without this, the history would eventually
-  # hit Temporal's event cap.
+  # Число событий истории, после которого ContinueAsNew запускает следующее
+  # выполнение процесса. Так двухлетний запрос укладывается в ограничение Temporal
+  # на размер истории. По умолчанию 5000.
   # continue_as_new_history: 5000
-  # How long after its newest episode a season still counts as running.
-  # Default: 504h (21 days).
+  # Сколько времени после выхода последней серии сезон считается выходящим. По
+  # умолчанию 504h (21 день).
   # season_airing_window: 504h
-  # How long after its premiere a season still counts as too new to be
-  # finished. Default: 720h (30 days).
+  # Сколько времени после премьеры сезон считается слишком новым, чтобы ожидать его
+  # завершения. По умолчанию 720h (30 дней).
   # season_recent_window: 720h
-  # How long a request keeps waiting for the rest of a season after its
-  # last episode aired. Default: 1344h (8 weeks).
+  # Сколько времени после выхода последней серии запрос ждёт остальные серии сезона.
+  # По умолчанию 1344h (8 недель).
   # season_monitor_window: 1344h
-  # How often the request looks for the update while it is waiting.
-  # Dev profile: an hour, so the watcher's behaviour is visible without
-  # waiting a day for it. Default: 24h.
+  # Интервал поиска обновления раздачи во время ожидания. Для разработки задан час,
+  # чтобы увидеть результат в тот же день. По умолчанию 24h.
   season_monitor_interval: 1h
 
 
 # ---------------------------------------------------------------------------
-# Download
+# Загрузка
 # ---------------------------------------------------------------------------
-# Bounds on a single torrent attempt.
+# Ограничения для одной попытки загрузить торрент.
 download:
-  # Maximum wall-clock time from "torrent added to client" to "Plex sees
-  # the file". After this, the workflow gives up on this release and
-  # moves on to the next. Default: 48h.
+  # Максимальное время от добавления торрента в клиент до появления файла в Plex. По
+  # истечении срока рабочий процесс переходит к следующей раздаче. По умолчанию 48h.
   deadline: 1m
-  # Period with no progress (and a peer count above 0) that counts as
-  # stalled. Default: 45m. A download chugging along at 100 KB/s is
-  # still downloading; what the watcher cares about is the gap between
-  # progress events, not absolute throughput.
+  # Интервал без прогресса при наличии пиров, после которого загрузка считается
+  # остановившейся. Продвижение даже со скоростью 100 КБ/с сбрасывает отсчёт. По
+  # умолчанию 45m.
   # zero_stall_after: 45m
-  # How long a torrent may be absent from the client before that counts
-  # as gone. A single miss proves nothing: an add is asynchronous, and
-  # a client that is restarting reports nothing for a moment. Default: 3m.
+  # Допустимое время отсутствия торрента в клиенте. Добавление асинхронно, а при
+  # перезапуске список может временно оказаться пустым, поэтому одного пропуска
+  # недостаточно. По умолчанию 3m.
   missing_grace: 5s
-  # How many stall events trigger a re-search. Default: 3.
+  # После скольких остановок загрузки повторить поиск. По умолчанию 3.
   max_stalls: 2
 
 
 # ---------------------------------------------------------------------------
-# Quality
+# Качество
 # ---------------------------------------------------------------------------
-# Release acceptance policy. The release scorer in internal/release/ is
-# pure (no I/O, no clock) and table-driven; these settings are its
-# inputs.
+# Правила автоматического отбора релизов. Функции в internal/release/ применяют эти
+# параметры по таблицам правил, без ввода-вывода и обращения к часам.
 quality:
-  # Minimum horizontal resolution. Default: 1080.
+  # Минимальная высота кадра в пикселях. По умолчанию 1080.
   # min_resolution: 1080
-  # Preferred resolution — used to break ties between acceptable
-  # candidates. Default: 2160.
+  # Предпочтительное разрешение при прочих равных. По умолчанию 2160.
   # preferred_resolution: 2160
-  # Reject releases with fewer seeders than this. Default: 3.
+  # Отклонять релизы с меньшим числом сидеров. По умолчанию 3.
   min_seeders: 1
-  # Reject releases smaller than this (GB). Default: 1.5.
+  # Отклонять релизы меньше указанного размера в ГБ. По умолчанию 1.5.
   min_size_gb: 0.1
-  # Backstop on release size; anything bigger is rejected regardless of
-  # the per-type caps below. Default: 60.
+  # Абсолютный предел размера релиза в ГБ. Действует и при заданных ниже
+  # ограничениях по типам. По умолчанию 60.
   max_size_gb: 200
-  # Per-type caps. A 50 GB film is almost always a remux of a theatrical
-  # master, and a 50 GB single episode is not a real release, so the
-  # general max_size_gb above is a backstop rather than the day-to-day
-  # limit. 0 disables the per-type check and falls back to max_size_gb.
-  # Defaults: 25 (movie), 50 (per-episode series).
+  # Пределы размера по типам. Фильм на 50 ГБ обычно представляет собой ремукс, а
+  # отдельная серия такого размера маловероятна. Значение 0 отключает ограничение
+  # для соответствующего типа, сохраняя общий предел max_size_gb. По умолчанию 25 ГБ
+  # для фильма и 50 ГБ на серию.
   # max_size_gb_movies: 25
   # max_size_gb_series: 50
-  # Source names that are rejected outright (CAM, TS, etc.). Default:
-  # [CAM, TS, TELESYNC, HDTS, DVDSCR].
+  # Типы источников, исключённые из автоматического подбора. По умолчанию [CAM, TS,
+  # TELESYNC, HDTS, DVDSCR].
   # excluded_sources: [CAM, TS, TELESYNC, HDTS, DVDSCR]
-  # When true, releases without Russian audio are downgraded so a
-  # Russian-audio release at the same tier is preferred. Default: true.
-  # The koanf tag is russian_audio (the field is RequireRussianAudio in
-  # Go); the YAML key has to match the tag, not the field name.
+  # При true русская озвучка получает преимущество при прочих равных. По умолчанию
+  # true. Имя ключа YAML соответствует тегу koanf (russian_audio), имя поля Go —
+  # RequireRussianAudio.
   russian_audio: false
-  # Substrings the release scorer looks for in the title when
-  # russian_audio is on. Defaults cover the common forms; extend only
-  # when a tracker uses something this list does not catch.
+  # Маркеры в названии раздачи, по которым при включённом russian_audio определяется
+  # русская озвучка. Список по умолчанию покрывает обычные варианты. Дополняйте его,
+  # если трекер использует другие обозначения.
   # russian_markers: [rus, russian, ru, лицензия]
