@@ -770,7 +770,7 @@ func checkRowRolesAndLabels(t *testing.T, table *html.Node) {
 	walk(table)
 }
 
-func TestCandidateRows(t *testing.T) {
+func TestCandidateRowsOfferDownloadForEveryRelease(t *testing.T) {
 	s := &Server{tmpl: mustTemplates(t), log: discardLogger()}
 
 	detail := detailFor(sampleRequest(), nil, nil, 0, time.Now(), "")
@@ -825,14 +825,15 @@ func TestCandidateRows(t *testing.T) {
 		t.Fatalf("the candidate table has %d rows, want 4", len(rows))
 	}
 
-	if len(rows[0].buttons) != 1 || rows[0].buttons[0] != "Скачать это" {
-		t.Errorf("a release nothing refused offers %v; it offers «Скачать это»", rows[0].buttons)
-	}
-	if len(rows[1].buttons) != 1 || rows[1].buttons[0] != "Скачать всё равно" {
-		t.Errorf("a release refused on quality offers %v; it offers «Скачать всё равно»", rows[1].buttons)
-	}
-	for i, want := range map[int]string{0: "Скачать это: Матрица 1080p", 1: "Скачать всё равно: Матрица 720p", 3: "Скачать всё равно: Матрица 480p"} {
-		if len(rows[i].names) != 1 || rows[i].names[0] != want {
+	for i, title := range []string{"Матрица 1080p", "Матрица 720p", "Матрица CAMRip", "Матрица 480p"} {
+		label := "Скачать всё равно"
+		if i == 0 {
+			label = "Скачать это"
+		}
+		if len(rows[i].buttons) != 1 || rows[i].buttons[0] != label {
+			t.Errorf("candidate %d buttons = %v, want %q", i+1, rows[i].buttons, label)
+		}
+		if want := label + ": " + title; len(rows[i].names) != 1 || rows[i].names[0] != want {
 			t.Errorf("candidate %d button names = %v, want %q", i+1, rows[i].names, want)
 		}
 	}

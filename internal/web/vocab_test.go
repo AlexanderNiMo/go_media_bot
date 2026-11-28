@@ -75,7 +75,7 @@ func TestEveryAudioTierHasALabel(t *testing.T) {
 	}
 }
 
-func TestReasonTone(t *testing.T) {
+func TestReasonToneAndManualPick(t *testing.T) {
 	for _, r := range release.AllReasons() {
 		code := string(r)
 		wantTone := "warn"
@@ -84,6 +84,9 @@ func TestReasonTone(t *testing.T) {
 		}
 		if tone := reasonTone(code); tone != wantTone {
 			t.Errorf("reason %q has tone %q, want %q", code, tone, wantTone)
+		}
+		if action := candidatePick(code); action.Label != "Скачать всё равно" || !action.Secondary {
+			t.Errorf("reason %q has unexpected download action %+v", code, action)
 		}
 	}
 }

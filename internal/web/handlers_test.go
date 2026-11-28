@@ -1132,13 +1132,13 @@ func TestRequestPickCandidate(t *testing.T) {
 
 	id := seedRequest(t, store, storage.StateManual)
 	if err := store.StoreCandidates(ctx, id, []storage.Candidate{
-		{Rank: 1, Title: "old film 1080p", Indexer: "rutor", InfoHash: "h1", MagnetLink: "magnet:?xt=1", SizeBytes: 4 << 30, Seeders: 5, RejectionReason: "russian_audio"},
-		{Rank: 2, Title: "old film 720p", Indexer: "rutor", InfoHash: "h2", MagnetLink: "magnet:?xt=2", SizeBytes: 2 << 30, Seeders: 3, RejectionReason: "size_under"},
+		{Rank: 1, Title: "old film 1080p", Indexer: "rutor", InfoHash: "h1", MagnetLink: "magnet:?xt=1", SizeBytes: 4 << 30, Seeders: 5, RejectionReason: "no_russian_audio: English only"},
+		{Rank: 2, Title: "old film 720p", Indexer: "rutor", InfoHash: "h2", MagnetLink: "magnet:?xt=2", SizeBytes: 2 << 30, Seeders: 3, RejectionReason: "blacklisted: previous download stalled"},
 	}); err != nil {
 		t.Fatalf("store candidates: %v", err)
 	}
 
-	t.Run("marks the picked row", func(t *testing.T) {
+	t.Run("marks a blacklisted candidate as picked", func(t *testing.T) {
 		// The handler redirects to /requests/{id} after success,
 		// which the test client follows; the final status is
 		// therefore 200, not 303. What matters for the data
@@ -1176,7 +1176,7 @@ func TestRequestPickCandidate(t *testing.T) {
 		}
 	})
 
-	t.Run("wakes the request", func(t *testing.T) {
+	t.Run("wakes the request for a candidate without Russian audio", func(t *testing.T) {
 		// The signal is what makes the choice take effect in seconds
 		// rather than at the request's next scheduled tick, which for a
 		// request deep in its backoff ladder is a day away.
@@ -1191,7 +1191,7 @@ func TestRequestPickCandidate(t *testing.T) {
 		defer resp.Body.Close()
 
 		if len(stub.signaled) != before+1 {
-			t.Errorf("the request was woken %d times, want %d", len(stub.signaled)-before, before+1)
+			t.Fatalf("the request was woken %d times, want 1", len(stub.signaled)-before)
 		}
 		if last := stub.signaled[len(stub.signaled)-1]; last != id {
 			t.Errorf("woke request %d, want %d", last, id)
@@ -1269,7 +1269,6 @@ func TestRequestPickCandidate(t *testing.T) {
 			t.Errorf("status = %d, want 400", resp.StatusCode)
 		}
 	})
-
 }
 
 // TestCancelAsksBeforeItCancels — the cancellation is a GET that states the
