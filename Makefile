@@ -18,21 +18,22 @@ LDFLAGS := -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DA
 .DEFAULT_GOAL := help
 .PHONY: help up up-all down clean logs ui psql psql-temporal worker api bot all migrate config build test test-env check-commit test-db test-db-setup tidy fmt fmt-check verify vet workflowcheck replay capture inspect-histories check check-ci install-hooks
 
-help: ## Show this help
+help: ## Показать справку по командам make
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 ## --- infrastructure -------------------------------------------------------
 
-up: ## Start the infrastructure and wait until it is actually ready
+up: ## Запустить инфраструктуру и дождаться готовности служб
 	@test -f .env || { echo "no .env — copy .env.example and fill it in"; exit 1; }
+	@test -f config.yaml || touch config.yaml
 	docker compose up -d --wait temporal-ui
 	@echo
 	@echo "Temporal Web UI:  http://localhost:8233"
 	@echo "To run the application on the host: make worker / make api"
 	@echo "To run everything in Docker instead: make up-all"
 
-up-all: ## Start the whole stack in Docker, application included
+up-all: ## Запустить весь стек в Docker вместе с приложением
 	@test -f .env || { echo "no .env — copy .env.example and fill it in"; exit 1; }
 	@test -f config.yaml || touch config.yaml
 	docker compose rm -sf temporal-schema-setup temporal-namespace-setup mediad-db-setup mediad-migrate 2>/dev/null || true
@@ -41,45 +42,45 @@ up-all: ## Start the whole stack in Docker, application included
 	@echo "mediad:          http://$(MEDIAD_SERVER_LISTEN)"
 	@echo "Temporal Web UI: http://localhost:8233"
 
-down: ## Stop the stack (keeps all data)
+down: ## Остановить службы с сохранением данных
 	docker compose down
 
-clean: ## Stop the stack and delete Postgres data and Temporal state
+clean: ## Остановить службы и удалить данные PostgreSQL и состояние Temporal
 	docker compose down -v
 	rm -rf ./data/postgres
 
-logs: ## Tail the Temporal server log
+logs: ## Следить за журналом сервера Temporal
 	docker compose logs -f temporal
 
-ui: ## Open the Temporal Web UI
+ui: ## Открыть веб-интерфейс Temporal
 	open http://localhost:8233
 
-psql: ## Open psql on the mediad database
+psql: ## Открыть psql для базы приложения mediad
 	psql "$$(grep -E '^MEDIAD_POSTGRES_DSN=' .env 2>/dev/null | cut -d= -f2- | tr -d '\"')"
 
-psql-temporal: ## Open psql on the Temporal database
+psql-temporal: ## Открыть psql для базы Temporal
 	docker compose exec postgresql psql -U $${POSTGRES_USER:-temporal} -d temporal
 
 ## --- application ----------------------------------------------------------
 
-worker: ## Run the Temporal worker in this terminal
+worker: ## Запустить обработчик Temporal в этом терминале
 	go run -ldflags '$(LDFLAGS)' ./cmd/mediad worker
 
-api: ## Run the HTTP API and web UI in this terminal (:8081)
+api: ## Запустить HTTP API и веб-интерфейс в этом терминале (порт 8081)
 	go run -ldflags '$(LDFLAGS)' ./cmd/mediad api
 
-all: ## Run the worker and the API in one process
+all: ## Запустить обработчик и API в одном процессе
 	go run -ldflags '$(LDFLAGS)' ./cmd/mediad all
 
-migrate: ## Apply database migrations and exit
+migrate: ## Применить миграции базы данных
 	go run ./cmd/mediad migrate
 
-config: ## Print the effective configuration, secrets redacted
+config: ## Вывести действующую конфигурацию со скрытыми секретами
 	@go run ./cmd/mediad config
 
 ## --- development ----------------------------------------------------------
 
-build: ## Compile the binary into ./bin
+build: ## Собрать исполняемый файл в ./bin
 	@mkdir -p bin
 	go build -ldflags '$(LDFLAGS)' -o bin/mediad ./cmd/mediad
 
@@ -93,56 +94,56 @@ test-env:
 	@command -v node >/dev/null || { echo "install Node.js for browser checks"; exit 1; }
 	@test -n "$$MEDIAD_TEST_CHROME" && test -x "$$MEDIAD_TEST_CHROME" || { echo "set MEDIAD_TEST_CHROME to a Chrome/Chromium executable"; exit 1; }
 
-test: check-commit ## Run every check; qBittorrent uses mocks unless a live test URL is configured
+test: check-commit ## Запустить все проверки, включая тесты с реальным qBittorrent, если задан его URL
 
-check-commit: test-env fmt-check verify vet workflowcheck build ## Run commit checks; live qBittorrent tests are optional
+check-commit: test-env fmt-check verify vet workflowcheck build ## Запустить проверки перед коммитом, включая тесты с реальным qBittorrent, если он настроен
 	go test ./... -count=1 -race -timeout 10m
 
-test-db-setup: ## Start local Postgres and initialise the application's test role
+test-db-setup: ## Запустить локальный PostgreSQL и подготовить роль приложения для тестов
 	@test -f .env || { echo "no .env — copy .env.example and fill it in"; exit 1; }
 	docker compose up -d --wait postgresql
 	docker compose run --rm mediad-db-setup
 
-test-db: test ## Alias for the complete test run
+test-db: test ## Выполнить полный прогон тестов
 
-tidy: ## Sync go.mod / go.sum
+tidy: ## Синхронизировать go.mod и go.sum
 	go mod tidy
 
-fmt: ## Format the tree
+fmt: ## Отформатировать исходный код на Go
 	gofmt -l -w ./cmd ./internal
 
-fmt-check: ## Check Go formatting without modifying files
+fmt-check: ## Проверить форматирование Go-файлов
 	@unformatted="$$(gofmt -l ./cmd ./internal)"; \
 		if [ -n "$$unformatted" ]; then \
 			printf 'Run make fmt and stage the formatted files:\n%s\n' "$$unformatted"; exit 1; \
 		fi
 
-verify: ## Verify downloaded module contents
+verify: ## Проверить содержимое скачанных модулей
 	go mod verify
 
-vet: ## Run go vet
+vet: ## Запустить go vet
 	go vet ./...
 
 WORKFLOWCHECK := $(shell go env GOPATH)/bin/workflowcheck
 
-workflowcheck: ## Static check for non-deterministic calls in workflow code
+workflowcheck: ## Проверить код рабочих процессов на недетерминированные вызовы
 	@test -x "$(WORKFLOWCHECK)" || go install go.temporal.io/sdk/contrib/tools/workflowcheck@latest
 	go vet -vettool "$(WORKFLOWCHECK)" ./...
 
-replay: ## Replay every recorded history against the current workflow code
+replay: ## Воспроизвести все записанные истории на текущем коде рабочих процессов
 	go test ./internal/request/ -run TestReplay -count=1 -v
 
-capture: ## Record histories into the replay corpus (pass ids: make capture IDS="a b")
+capture: ## Записать истории для указанных идентификаторов (make capture IDS="a b")
 	@test -n "$(IDS)" || { echo 'usage: make capture IDS="download-watcher movie-603"'; exit 2; }
 	./scripts/capture-histories.sh $(IDS)
 
-inspect-histories: ## Decode the corpus so it can be reviewed before committing
+inspect-histories: ## Декодировать сохранённые истории для просмотра перед коммитом
 	./scripts/inspect-history.sh 'internal/request/testdata/histories/*.json'
 
-check: test ## Alias for the complete test run
+check: test ## Выполнить полный прогон тестов
 	@echo "all checks passed"
 
-check-ci: test ## Alias for the complete test run
+check-ci: test ## Выполнить полный прогон тестов
 	@echo "all checks passed"
 
 # install-hooks: copy the tracked pre-commit hook into .git/hooks/ and
@@ -150,6 +151,6 @@ check-ci: test ## Alias for the complete test run
 # hook source has to live in the tree (scripts/git-hooks/) and land in
 # .git/hooks/ via this target. Run it once after `git clone`; rerun
 # after pulling changes to the hook itself.
-install-hooks: ## Install the pre-commit hook into .git/hooks/
+install-hooks: ## Установить хук pre-commit в .git/hooks/
 	@install -m 0755 scripts/git-hooks/pre-commit .git/hooks/pre-commit
 	@echo "installed .git/hooks/pre-commit"
