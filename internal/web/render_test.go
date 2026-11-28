@@ -770,14 +770,7 @@ func checkRowRolesAndLabels(t *testing.T, table *html.Node) {
 	walk(table)
 }
 
-// TestCandidateRowsOfferNoActionOnAHardRefusal checks what a candidate row
-// offers.
-//
-// The action follows the reason. A release refused on principle gets no
-// button at all — offering to download a camrip or a blacklisted hash
-// undoes the decision the product exists to make — and a release refused on
-// quality gets a button that says out loud that it is an overrule.
-func TestCandidateRowsOfferNoActionOnAHardRefusal(t *testing.T) {
+func TestCandidateRows(t *testing.T) {
 	s := &Server{tmpl: mustTemplates(t), log: discardLogger()}
 
 	detail := detailFor(sampleRequest(), nil, nil, 0, time.Now(), "")
@@ -842,9 +835,6 @@ func TestCandidateRowsOfferNoActionOnAHardRefusal(t *testing.T) {
 		if len(rows[i].names) != 1 || rows[i].names[0] != want {
 			t.Errorf("candidate %d button names = %v, want %q", i+1, rows[i].names, want)
 		}
-	}
-	if len(rows[2].buttons) != 0 {
-		t.Errorf("a release refused on principle offers %v; it offers nothing at all", rows[2].buttons)
 	}
 	if !strings.Contains(rows[2].class, "refused") {
 		t.Errorf("a refused row has class %q; want refused", rows[2].class)

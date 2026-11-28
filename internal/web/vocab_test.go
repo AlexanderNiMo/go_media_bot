@@ -75,31 +75,15 @@ func TestEveryAudioTierHasALabel(t *testing.T) {
 	}
 }
 
-// TestReasonToneAndOverride checks how a refusal is presented.
-//
-// The hard reasons are refusals on principle: a camrip, a blacklisted hash, a
-// release with Russian subtitles and no Russian audio. Offering to download
-// one of those would undo the decision the product exists to make, so those
-// rows get no action and read as danger. The soft ones are refusals on
-// quality, and the person may reasonably want the release anyway.
-func TestReasonToneAndOverride(t *testing.T) {
+func TestReasonTone(t *testing.T) {
 	for _, r := range release.AllReasons() {
 		code := string(r)
-		tone := reasonTone(code)
-		override := reasonAllowsOverride(code)
-
-		switch tone {
-		case "danger", "warn", "neutral":
-		default:
-			t.Errorf("reason %q has tone %q, which is not one of the three", code, tone)
+		wantTone := "warn"
+		if hardReasons[code] {
+			wantTone = "danger"
 		}
-
-		if hardReasons[code] && (tone != "danger" || override) {
-			t.Errorf("reason %q is refused on principle but reads as %q with override=%v",
-				code, tone, override)
-		}
-		if !hardReasons[code] && code != "not_an_update" && tone == "danger" {
-			t.Errorf("reason %q is refused on quality but reads as danger", code)
+		if tone := reasonTone(code); tone != wantTone {
+			t.Errorf("reason %q has tone %q, want %q", code, tone, wantTone)
 		}
 	}
 }

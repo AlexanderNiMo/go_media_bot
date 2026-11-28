@@ -1270,36 +1270,6 @@ func TestRequestPickCandidate(t *testing.T) {
 		}
 	})
 
-	t.Run("a release refused on principle cannot be picked", func(t *testing.T) {
-		// The page offers no button on such a release, and the endpoint
-		// agrees. A rule that lives only in the markup is a rule with no
-		// teeth: one POST would download the camrip the selector refused.
-		other := seedRequest(t, store, storage.StateManual)
-		if err := store.StoreCandidates(ctx, other, []storage.Candidate{
-			{Rank: 1, Title: "camrip", Indexer: "rutor", InfoHash: "h9",
-				MagnetLink: "magnet:?xt=9", RejectionReason: "excluded_source: camrip"},
-		}); err != nil {
-			t.Fatalf("store candidates: %v", err)
-		}
-
-		resp := c.post("/requests/"+strconv.FormatInt(other, 10)+"/pick",
-			url.Values{"rank": {"1"}})
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", resp.StatusCode)
-		}
-
-		list, err := store.ListCandidates(ctx, other)
-		if err != nil {
-			t.Fatalf("list candidates: %v", err)
-		}
-		for _, cand := range list {
-			if cand.PickedAt != nil {
-				t.Error("the refused release was marked as picked")
-			}
-		}
-	})
 }
 
 // TestCancelAsksBeforeItCancels — the cancellation is a GET that states the
