@@ -184,7 +184,7 @@ func (a *Activities) WatchDownloads(ctx context.Context, in WatchInput) error {
 		maxRun = time.Hour
 	}
 
-	log := a.log.With("component", "download-watcher")
+	log := a.logger(ctx).With("component", "download-watcher")
 	deadline := time.Now().Add(maxRun)
 
 	// workerStop closes when the process is shutting down, which gives the
@@ -311,7 +311,7 @@ func (a *Activities) recordPresent(ctx context.Context, d storage.ActiveDownload
 	}
 
 	if err := a.store.UpdateDownloadFacts(ctx, d.RequestID, facts); err != nil {
-		a.log.Warn("could not record download progress",
+		a.logger(ctx).Warn("could not record download progress",
 			"request", d.RequestID, "error", err)
 	}
 }
@@ -333,7 +333,7 @@ func (a *Activities) recordMissing(ctx context.Context, d storage.ActiveDownload
 	}
 
 	if err := a.store.UpdateDownloadFacts(ctx, d.RequestID, facts); err != nil {
-		a.log.Warn("could not record a missing torrent",
+		a.logger(ctx).Warn("could not record a missing torrent",
 			"request", d.RequestID, "error", err)
 	}
 }

@@ -59,6 +59,19 @@ func NewActivities(
 	}
 }
 
+// logger attaches the workflow that scheduled this activity, when available.
+func (a *Activities) logger(ctx context.Context) *slog.Logger {
+	if a.log == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	if activity.IsActivity(ctx) {
+		if id := activity.GetInfo(ctx).WorkflowExecution.ID; id != "" {
+			return a.log.With("workflow_id", id)
+		}
+	}
+	return a.log
+}
+
 // ---------------------------------------------------------------------------
 // Plex
 // ---------------------------------------------------------------------------
@@ -100,7 +113,7 @@ func (a *Activities) CheckPlex(ctx context.Context, in CheckPlexInput) (CheckPle
 		// Not an error. A project without Plex configured cannot skip
 		// anything, which is a degraded but workable mode — and failing here
 		// would make the workflow unable to run at all.
-		a.log.Warn("plex is not configured; treating every title as absent")
+		a.logger(ctx).Warn("plex is not configured; treating every title as absent")
 		return CheckPlexResult{}, nil
 	}
 
@@ -123,7 +136,7 @@ func (a *Activities) CheckPlex(ctx context.Context, in CheckPlexInput) (CheckPle
 	if err := a.store.PlexStatus(ctx, media.ID, stored); err != nil {
 		// Recording the answer is a cache write; the answer itself is still
 		// good. Losing the cache costs a repeated query, not a wrong decision.
-		a.log.Warn("could not record the plex answer", "media", media.ID, "error", err)
+		a.logger(ctx).Warn("could not record the plex answer", "media", media.ID, "error", err)
 	}
 
 	if match == nil {
@@ -208,7 +221,7 @@ func (a *Activities) RefreshPlex(ctx context.Context, in RefreshPlexInput) error
 		return fmt.Errorf("no plex section for %s", in.Spec.Ref.Type)
 	}
 
-	a.log.Info("asking plex to rescan",
+	a.logger(ctx).Info("asking plex to rescan",
 		"section", section.Key, "path", in.Path, "media", in.Spec.String())
 
 	return a.plex.RefreshSection(ctx, section.Key, in.Path)
@@ -225,7 +238,7 @@ func (a *Activities) RefreshPlex(ctx context.Context, in RefreshPlexInput) error
 // editing the scoring, the marker tables or the parser inside a workflow would
 // break the replay of every request already running, and those last two years.
 func (a *Activities) SearchReleases(ctx context.Context, in SearchInput) (SearchResult, error) {
-	log := a.log.With("request", in.RequestID, "media", in.Spec.Ref.String())
+	log := a.logger(ctx).With("request", in.RequestID, "media", in.Spec.Ref.String())
 	heartbeatCtx, stopHeartbeat := context.WithCancel(ctx)
 	heartbeatDone := make(chan struct{})
 	defer func() {
@@ -357,7 +370,7 @@ func (a *Activities) hasPicked(ctx context.Context, requestID int64) bool {
 // the tracked pack are not options for this request, and offering them would
 // invite the user to pick something the request is not waiting for.
 func (a *Activities) SearchSeasonUpdates(ctx context.Context, in UpdateSearchInput) (SearchResult, error) {
-	log := a.logOrDefault().With("request", in.RequestID, "media", in.Spec.Ref.String())
+	log := a.logger(ctx).With("request", in.RequestID, "media", in.Spec.Ref.String())
 
 	req := indexer.ForMedia(in.Spec, categoriesFor(in.Spec), 100)
 
@@ -440,7 +453,7 @@ func (a *Activities) storeCandidates(ctx context.Context, requestID int64, verdi
 func (a *Activities) countCandidates(ctx context.Context, requestID int64) int {
 	n, err := a.store.CountCandidates(ctx, requestID)
 	if err != nil {
-		a.logOrDefault().Warn("could not count the candidates", "request", requestID, "error", err)
+		a.logger(ctx).Warn("could not count the candidates", "request", requestID, "error", err)
 		return 0
 	}
 	return n
@@ -486,20 +499,6 @@ func (a *Activities) ListCandidates(ctx context.Context, requestID int64) ([]sto
 	return a.store.ListCandidates(ctx, requestID)
 }
 
-// logOrDefault returns a.log or a discard logger if a.log is nil.
-//
-// Activity methods all need a logger; some are registered in tests
-// with a zero-value Activities struct (no log). Returning a discard
-// logger instead of panicking keeps the tests passing through and
-// means the new manual-mode activities don't have to special-case
-// the no-log path themselves.
-func (a *Activities) logOrDefault() *slog.Logger {
-	if a.log != nil {
-		return a.log
-	}
-	return slog.New(slog.DiscardHandler)
-}
-
 // categoriesFor returns the indexer categories worth searching.
 //
 // These are the standard Torznab category numbers: 2000 is Films, 5000 is TV.
@@ -530,6 +529,7 @@ func (a *Activities) AddTorrent(ctx context.Context, in AddTorrentInput) (AddTor
 			"ReleaseNotDownloadable", nil)
 	}
 
+	log := a.logger(ctx)
 	savePath := ""
 	switch in.Spec.Ref.Type {
 	case domain.MediaTypeMovie:
@@ -538,7 +538,7 @@ func (a *Activities) AddTorrent(ctx context.Context, in AddTorrentInput) (AddTor
 		savePath = a.cfg.QBittorrent.SavePathSeries
 	}
 	if savePath != "" {
-		a.log.Info("using a per-type save path",
+		log.Info("using a per-type save path",
 			"request", in.RequestID, "type", in.Spec.Ref.Type, "save_path", savePath)
 	}
 
@@ -581,7 +581,7 @@ func (a *Activities) AddTorrent(ctx context.Context, in AddTorrentInput) (AddTor
 		// workflow mark the request failed without blacklisting the
 		// release.
 		if errors.Is(err, qbit.ErrNoSpace) {
-			a.log.Error("qBittorrent rejected the torrent: out of disk space",
+			log.Error("qBittorrent rejected the torrent: out of disk space",
 				"request", in.RequestID, "release", in.Release.Title, "error", err)
 			title := "qBittorrent: out of disk space"
 			body := fmt.Sprintf("request %d (%s) could not be added because qBittorrent reports no disk space",
@@ -591,7 +591,7 @@ func (a *Activities) AddTorrent(ctx context.Context, in AddTorrentInput) (AddTor
 				// Logged and moved on. The user-facing failure is the
 				// "request failed" outcome below; double-logging the alert
 				// failure would just add noise to the operator's signal.
-				a.log.Warn("could not raise an admin alert for no-space",
+				log.Warn("could not raise an admin alert for no-space",
 					"request", in.RequestID, "error", alertErr)
 			}
 			// Non-retryable so the workflow goes straight to failed,
@@ -609,10 +609,10 @@ func (a *Activities) AddTorrent(ctx context.Context, in AddTorrentInput) (AddTor
 	}
 
 	if already {
-		a.log.Info("torrent was already in the client",
+		log.Info("torrent was already in the client",
 			"request", in.RequestID, "hash", hash, "release", in.Release.Title)
 	} else {
-		a.log.Info("torrent added",
+		log.Info("torrent added",
 			"request", in.RequestID, "hash", hash, "release", in.Release.Title)
 	}
 
@@ -631,7 +631,7 @@ func (a *Activities) DeleteTorrent(ctx context.Context, in DeleteTorrentInput) e
 			// release, and the retry policy gives this a few attempts.
 			return fmt.Errorf("blacklist release %s: %w", in.BlacklistFor, err)
 		}
-		a.log.Info("release blacklisted", "infohash", in.BlacklistFor, "reason", in.Reason)
+		a.logger(ctx).Info("release blacklisted", "infohash", in.BlacklistFor, "reason", in.Reason)
 	}
 
 	if in.Hash == "" {
@@ -642,7 +642,7 @@ func (a *Activities) DeleteTorrent(ctx context.Context, in DeleteTorrentInput) e
 		return fmt.Errorf("delete torrent %s: %w", in.Hash, err)
 	}
 
-	a.log.Info("torrent deleted", "request", in.RequestID, "hash", in.Hash,
+	a.logger(ctx).Info("torrent deleted", "request", in.RequestID, "hash", in.Hash,
 		"files", in.DeleteFiles)
 	return nil
 }
@@ -668,7 +668,7 @@ func (a *Activities) VideoFileCount(ctx context.Context, in VideoFileCountInput)
 	}
 	n, err := a.qbit.VideoFileCount(ctx, in.Hash)
 	if err != nil {
-		a.logOrDefault().Warn("could not count video files",
+		a.logger(ctx).Warn("could not count video files",
 			"hash", in.Hash, "error", err)
 		return VideoFileCountResult{}, nil
 	}
@@ -719,7 +719,7 @@ func (a *Activities) SeasonFacts(ctx context.Context, in SeasonFactsInput) (Seas
 		if err != nil {
 			// The planned count is a refinement, not a necessity: without it
 			// the request falls back to the aired count and the air dates.
-			a.logOrDefault().Warn("could not fetch the planned episode count",
+			a.logger(ctx).Warn("could not fetch the planned episode count",
 				"tmdb", in.TMDBID, "season", in.Season, "error", err)
 		} else {
 			planned = count
@@ -898,7 +898,7 @@ func (a *Activities) NotifyWatchers(ctx context.Context, in NotifyInput) error {
 	// matters here is that the rows exist before this activity returns: the
 	// in-app inbox is the durable record, and a message that fails to send can
 	// be retried from it.
-	a.log.Info("notified watchers",
+	a.logger(ctx).Info("notified watchers",
 		"request", in.RequestID, "kind", in.Kind, "watchers", len(created))
 
 	return nil
@@ -927,9 +927,9 @@ func (a *Activities) PopManualLink(ctx context.Context, requestID int64) (string
 		return "", fmt.Errorf("pop manual link: %w", err)
 	}
 	if link == "" {
-		a.log.Debug("no manual link on this tick", "request", requestID)
+		a.logger(ctx).Debug("no manual link on this tick", "request", requestID)
 	} else {
-		a.log.Info("picked up a manual link", "request", requestID)
+		a.logger(ctx).Info("picked up a manual link", "request", requestID)
 	}
 	return link, nil
 }

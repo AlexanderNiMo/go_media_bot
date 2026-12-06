@@ -347,7 +347,7 @@ func normaliseBasePath(p string) string {
 // partially specified file or environment only overrides what it names.
 func defaults() Config {
 	return Config{
-		Log: Log{Level: "info", Format: "text"},
+		Log: Log{Level: "info", Format: "json"},
 		Server: Server{
 			// 8081, not the more usual 8080: qBittorrent's web UI defaults to
 			// 8080, and this service is expected to run on the same host as it.

@@ -1238,6 +1238,7 @@ func (s *WorkflowSuite) TestPickSignalWakesTheRequest() {
 // the pick, because for recent media the auto-selector is the more useful
 // of the two.
 func (s *WorkflowSuite) TestManualModeNotEnteredForRecentMedia() {
+	s.env.SetStartTime(time.Date(2026, time.January, 10, 0, 0, 0, 0, time.UTC))
 	s.expectNoise()
 	s.expectPlexAbsent()
 
