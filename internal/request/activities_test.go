@@ -1,7 +1,9 @@
 package request
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/alex/mediad/internal/qbit"
@@ -26,6 +28,39 @@ import (
 	"github.com/alex/mediad/internal/release"
 	"github.com/alex/mediad/internal/tmdb"
 )
+
+func TestActivityLoggerWorkflowID(t *testing.T) {
+	var output bytes.Buffer
+	base := slog.New(slog.NewJSONHandler(&output, nil)).With("component", "activities")
+	acts := &Activities{log: base}
+	writeLog := func(ctx context.Context) (string, error) {
+		acts.logger(ctx).Info("activity running")
+		return activity.GetInfo(ctx).WorkflowExecution.ID, nil
+	}
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestActivityEnvironment()
+	env.RegisterActivity(writeLog)
+	result, err := env.ExecuteActivity(writeLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantID string
+	if err := result.Get(&wantID); err != nil || wantID == "" {
+		t.Fatalf("expected workflow ID from Temporal, got %q (%v)", wantID, err)
+	}
+
+	var record map[string]any
+	if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record["workflow_id"] != wantID || record["component"] != "activities" {
+		t.Fatalf("unexpected activity log: %v", record)
+	}
+
+	if acts.logger(context.Background()) != base {
+		t.Fatal("expected base logger outside an activity")
+	}
+}
 
 func TestFindInPlexRequiresCompleteSeason(t *testing.T) {
 	for _, tc := range []struct {
