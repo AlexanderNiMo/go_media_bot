@@ -59,15 +59,17 @@ func NewActivities(
 	}
 }
 
-// logger attaches the workflow that scheduled this activity, when available.
+// logger attaches the Temporal activity name and workflow ID, when available.
 func (a *Activities) logger(ctx context.Context) *slog.Logger {
 	if a.log == nil {
 		return slog.New(slog.DiscardHandler)
 	}
 	if activity.IsActivity(ctx) {
-		if id := activity.GetInfo(ctx).WorkflowExecution.ID; id != "" {
-			return a.log.With("workflow_id", id)
+		info := activity.GetInfo(ctx)
+		if id := info.WorkflowExecution.ID; id != "" {
+			return a.log.With("activity_name", info.ActivityType.Name, "workflow_id", id)
 		}
+		return a.log.With("activity_name", info.ActivityType.Name)
 	}
 	return a.log
 }
