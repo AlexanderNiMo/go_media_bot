@@ -46,6 +46,9 @@ const (
 	// ladder, an hour and then a day and then a day again, before it
 	// noticed a pick made minutes after the search that produced the list.
 	SignalPick = "pick"
+
+	// SignalManualRelease wakes a workflow to read the saved manual link.
+	SignalManualRelease = "manual-release"
 )
 
 // Policy is the retry and timing policy a workflow runs under.

@@ -75,6 +75,7 @@ func Workflow(ctx workflow.Context, in Input) (Result, error) {
 	// here, so the request does not sit out the rest of its backoff ladder
 	// before it notices.
 	pickCh := workflow.GetSignalChannel(ctx, SignalPick)
+	manualCh := workflow.GetSignalChannel(ctx, SignalManualRelease)
 
 	for {
 		// Restarting the history is checked on every iteration rather than on
@@ -84,7 +85,7 @@ func Workflow(ctx workflow.Context, in Input) (Result, error) {
 			return Result{}, err
 		}
 
-		result, err := runSearchCycle(ctx, &in, &state, pickCh)
+		result, err := runSearchCycle(ctx, &in, &state, pickCh, manualCh)
 		if err != nil {
 			if cancellationIsDue(ctx, err) {
 				cancelled, cancelErr := cancelRequest(ctx, &in, &state)
@@ -109,7 +110,7 @@ func Workflow(ctx workflow.Context, in Input) (Result, error) {
 //
 // It returns a non-nil result when the request has reached a terminal state,
 // and nil to ask the caller to loop again.
-func runSearchCycle(ctx workflow.Context, in *Input, state *State, pickCh workflow.ReceiveChannel) (*Result, error) {
+func runSearchCycle(ctx workflow.Context, in *Input, state *State, pickCh, manualCh workflow.ReceiveChannel) (*Result, error) {
 	// Waiting for the next attempt is the common case: most passes of this
 	// loop, for most of a two-year request, find nothing and go back to sleep.
 	//
@@ -120,7 +121,7 @@ func runSearchCycle(ctx workflow.Context, in *Input, state *State, pickCh workfl
 	// The signal is the wake-up; the pick itself is read from the database,
 	// which is the only place it is written.
 	for {
-		cancelled, interrupted, err := waitUntil(ctx, state.NextRunAt, pickCh)
+		cancelled, interrupted, manual, err := waitUntil(ctx, state.NextRunAt, pickCh, manualCh)
 		if err != nil {
 			return nil, err
 		}
@@ -129,6 +130,23 @@ func runSearchCycle(ctx workflow.Context, in *Input, state *State, pickCh workfl
 		}
 		if !interrupted {
 			break
+		}
+
+		if manual {
+			if state.Phase == storage.StateOngoing {
+				continue
+			}
+			taken, err := takeManualLink(ctx, in, state)
+			if cancellationIsDue(ctx, err) {
+				return cancelRequest(ctx, in, state)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if taken {
+				return downloadCycle(ctx, in, state, "")
+			}
+			continue
 		}
 
 		// Woken by a signal. If it carried a pick, the pick is what the
@@ -142,6 +160,7 @@ func runSearchCycle(ctx workflow.Context, in *Input, state *State, pickCh workfl
 		if taken {
 			return downloadCycle(ctx, in, state, "")
 		}
+
 	}
 
 	state.Iteration++
@@ -193,7 +212,7 @@ func runSearchCycle(ctx workflow.Context, in *Input, state *State, pickCh workfl
 	case searchFound:
 		return downloadCycle(ctx, in, state, "")
 	case searchManual:
-		return manualPhase(ctx, in, state, pickCh)
+		return manualPhase(ctx, in, state, pickCh, manualCh)
 	default:
 		// Unreachable, but a workflow that silently does nothing is worse than
 		// one that says so.
@@ -220,34 +239,36 @@ const (
 	searchManual
 )
 
+// takeManualLink consumes the saved link and stages it for download.
+func takeManualLink(ctx workflow.Context, in *Input, state *State) (bool, error) {
+	actCtx := withOptions(ctx, indexerOptions())
+	var link string
+	if err := workflow.ExecuteActivity(actCtx, (*Activities).PopManualLink, in.RequestID).
+		Get(actCtx, &link); err != nil {
+		return false, fmt.Errorf("pop manual link: %w", err)
+	}
+	if link == "" {
+		return false, nil
+	}
+	state.Selected = manualReleaseFromLink(link, in.Spec.DisplayTitle())
+	state.Phase = storage.StateAdding
+	return true, saveState(ctx, in, state, "release.manual", "user-submitted link")
+}
+
 // searchOnce runs one search and selection, updating the schedule.
 func searchOnce(ctx workflow.Context, in *Input, state *State) (searchOutcome, error) {
 	actCtx := withOptions(ctx, indexerOptions())
 
-	// A user-submitted magnet bypasses the indexer. The link is consumed
-	// here, the workflow falls through to the add path with a synthetic
-	// Release that has no infohash (qBittorrent fills it in).
-	var link string
-	if err := workflow.ExecuteActivity(actCtx, (*Activities).PopManualLink, in.RequestID).
-		Get(actCtx, &link); err != nil {
-		return searchContinue, fmt.Errorf("pop manual link: %w", err)
+	taken, err := takeManualLink(ctx, in, state)
+	if err != nil {
+		return searchContinue, err
 	}
-	if link != "" {
-		// Build a Release with the bare minimum the AddTorrent path
-		// needs: a Link and a Title for the audit trail. Other fields
-		// are zero — the score-based selection has nothing to choose
-		// from, and the scoring/identity helpers are only used by the
-		// selector, which is bypassed here.
-		state.Selected = manualReleaseFromLink(link, in.Spec.DisplayTitle())
-		state.Phase = storage.StateAdding
-		if err := saveState(ctx, in, state, "release.manual", "user-submitted link"); err != nil {
-			return searchContinue, err
-		}
+	if taken {
 		return searchFound, nil
 	}
 
 	var res SearchResult
-	err := workflow.ExecuteActivity(actCtx, (*Activities).SearchReleases, SearchInput{
+	err = workflow.ExecuteActivity(actCtx, (*Activities).SearchReleases, SearchInput{
 		RequestID:     in.RequestID,
 		Spec:          in.Spec,
 		Limit:         100,
@@ -499,7 +520,7 @@ func humanSize(n int64) string {
 // download cycle then takes over via the caller's switch. On timeout
 // it returns nil so the caller loops and re-enters the search cycle
 // (state has been reset to StatePending before this returns).
-func manualPhase(ctx workflow.Context, in *Input, state *State, pickCh workflow.ReceiveChannel) (*Result, error) {
+func manualPhase(ctx workflow.Context, in *Input, state *State, pickCh, manualCh workflow.ReceiveChannel) (*Result, error) {
 	const manualTimeout = 14 * 24 * time.Hour
 	actCtx := withOptions(ctx, dbOptions())
 
@@ -579,7 +600,7 @@ func manualPhase(ctx workflow.Context, in *Input, state *State, pickCh workflow.
 		// minute) because the user is sitting at a screen waiting
 		// to see their pick take effect. The pick signal cuts the
 		// wait short when it arrives.
-		cancelled, interrupted, err := waitUntil(ctx, state.NextRunAt, pickCh)
+		cancelled, interrupted, _, err := waitUntil(ctx, state.NextRunAt, pickCh, manualCh)
 		if err != nil {
 			return nil, err
 		}
@@ -930,7 +951,7 @@ func pollDownload(ctx workflow.Context, in *Input, state *State) (*Result, error
 	for {
 		// The download wait is not interruptible by a pick: the release
 		// is already on its way, and there is nothing left to choose.
-		cancelled, _, err := waitUntil(ctx, workflow.Now(ctx).Add(in.Policy.PollInterval), nil)
+		cancelled, _, _, err := waitUntil(ctx, workflow.Now(ctx).Add(in.Policy.PollInterval), nil, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -1610,14 +1631,14 @@ func cancellationIsDue(ctx workflow.Context, err error) bool {
 // when the signal arrives, and the caller is expected to look at what the
 // signal was about. A nil channel means the wait cannot be interrupted by
 // anything but a cancellation.
-func waitUntil(ctx workflow.Context, t time.Time, signal workflow.ReceiveChannel) (cancelled bool, interrupted bool, err error) {
+func waitUntil(ctx workflow.Context, t time.Time, signal, manualSignal workflow.ReceiveChannel) (cancelled, interrupted, manual bool, err error) {
 	if ctx.Err() != nil {
-		return true, false, nil
+		return true, false, false, nil
 	}
 
 	delay := t.Sub(workflow.Now(ctx))
 	if delay <= 0 {
-		return false, false, nil
+		return false, false, false, nil
 	}
 
 	timerCtx, cancelTimer := workflow.WithCancel(ctx)
@@ -1640,15 +1661,21 @@ func waitUntil(ctx workflow.Context, t time.Time, signal workflow.ReceiveChannel
 			interrupted = true
 		})
 	}
+	if manualSignal != nil {
+		selector.AddReceive(manualSignal, func(ch workflow.ReceiveChannel, _ bool) {
+			ch.ReceiveAsync(nil)
+			interrupted, manual = true, true
+		})
+	}
 	selector.Select(ctx)
 
 	// ctx.Err() is checked as well as the flag, because when a cancellation
 	// lands the timer future and the done channel can both be ready and
 	// Select picks among ready cases arbitrarily.
 	if cancelledByChannel || ctx.Err() != nil {
-		return true, false, nil
+		return true, false, false, nil
 	}
-	return false, interrupted, nil
+	return false, interrupted, manual, nil
 }
 
 // continueAsNewIfNeeded restarts the history when it has grown too large.

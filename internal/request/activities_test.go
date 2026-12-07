@@ -63,6 +63,57 @@ func TestActivityLoggerContext(t *testing.T) {
 	}
 }
 
+type movieFallbackIndexer struct {
+	indexer.Indexer
+	search func(indexer.SearchRequest) ([]domain.Release, error)
+}
+
+func (i movieFallbackIndexer) Search(_ context.Context, req indexer.SearchRequest) ([]domain.Release, error) {
+	return i.search(req)
+}
+
+func TestMovieSearchFallback(t *testing.T) {
+	spec := movieSpec()
+	spec.TitleRU = "Увидеть всё"
+	spec.OriginalTitle = "You Can See Everything"
+	spec.Title = spec.TitleRU
+	spec.Year = 2026
+	spec.IMDBID = "tt45368240"
+	match := domain.Release{Title: "Увидеть всё / You Can See Everything [2026, документальный, WEB-DL 1080p]"}
+	calls := 0
+	acts := Activities{indexer: movieFallbackIndexer{search: func(req indexer.SearchRequest) ([]domain.Release, error) {
+		calls++
+		switch calls {
+		case 1:
+			if req.IMDBID != spec.IMDBID || len(req.Categories) != 1 || req.Categories[0] != 2000 {
+				t.Fatalf("unexpected primary search: %+v", req)
+			}
+			return nil, nil
+		case 2:
+			if req.Query != spec.TitleRU || req.IMDBID != "" || len(req.Categories) != 0 {
+				t.Fatalf("unexpected Russian fallback: %+v", req)
+			}
+			return nil, nil
+		case 3:
+			if req.Query != spec.OriginalTitle || req.IMDBID != "" || len(req.Categories) != 0 {
+				t.Fatalf("unexpected original-title fallback: %+v", req)
+			}
+			return []domain.Release{
+				{Title: "You Can See Everything [2007, MP3]"},
+				{Title: "You Can See Everything Else [2026, WEB-DL]"},
+				match,
+			}, nil
+		default:
+			t.Fatal("unexpected extra search")
+			return nil, nil
+		}
+	}}}
+	results, err := acts.searchMovieFallback(context.Background(), spec, indexer.ForMedia(spec, []int{2000}, 100))
+	if err != nil || len(results) != 1 || results[0].Title != match.Title {
+		t.Fatalf("expected only the matching release, got %v (%v)", results, err)
+	}
+}
+
 func TestFindInPlexRequiresCompleteSeason(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

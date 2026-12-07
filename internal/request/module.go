@@ -618,6 +618,15 @@ func (s *Service) Cancel(ctx context.Context, requestID int64) error {
 // find it on its next tick. The signal is an optimisation, never the only
 // path to the choice.
 func (s *Service) SignalPick(ctx context.Context, requestID int64) error {
+	return s.signalRequest(ctx, requestID, SignalPick)
+}
+
+// SignalManualRelease wakes the workflow after a manual link is saved.
+func (s *Service) SignalManualRelease(ctx context.Context, requestID int64) error {
+	return s.signalRequest(ctx, requestID, SignalManualRelease)
+}
+
+func (s *Service) signalRequest(ctx context.Context, requestID int64, signal string) error {
 	req, err := s.store.GetRequest(ctx, requestID)
 	if err != nil {
 		return err
@@ -625,7 +634,7 @@ func (s *Service) SignalPick(ctx context.Context, requestID int64) error {
 	if !req.State.Active() {
 		return fmt.Errorf("request %d is already %s", requestID, req.State)
 	}
-	if err := s.temporal.SignalWorkflow(ctx, req.WorkflowID, "", SignalPick, nil); err != nil {
+	if err := s.temporal.SignalWorkflow(ctx, req.WorkflowID, "", signal, nil); err != nil {
 		return fmt.Errorf("signal the workflow for request %d: %w", requestID, err)
 	}
 	return nil

@@ -135,6 +135,10 @@ func (s *stubRequests) SignalPick(_ context.Context, requestID int64) error {
 	return nil
 }
 
+func (s *stubRequests) SignalManualRelease(ctx context.Context, requestID int64) error {
+	return s.SignalPick(ctx, requestID)
+}
+
 func dropDatabase(adminDSN, name string) {
 	ctx := context.Background()
 
@@ -1698,6 +1702,9 @@ func TestManualReleaseAcceptsAMagnet(t *testing.T) {
 	}
 	if req.SelectedLink != magnet {
 		t.Errorf("selected_link = %q, want %q", req.SelectedLink, magnet)
+	}
+	if got := s.req.(*stubRequests).signaled; len(got) != 1 || got[0] != rid {
+		t.Fatalf("signaled requests = %v, want [%d]", got, rid)
 	}
 }
 
