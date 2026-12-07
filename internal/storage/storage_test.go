@@ -1645,6 +1645,23 @@ func TestCountCandidates(t *testing.T) {
 	}
 }
 
+func TestPopSelectedLinkReturnsAndClearsSavedLink(t *testing.T) {
+	store, pool := newStoreFor(t)
+	ctx := context.Background()
+	uid := insertUser(t, pool, "manual-link")
+	id := insertTestRequest(t, pool, ctx, store, uid, "manual-link", 1765072)
+	const link = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+	if err := store.SetSelectedLink(ctx, id, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{link, ""} {
+		got, err := store.PopSelectedLink(ctx, id)
+		if err != nil || got != want {
+			t.Fatalf("PopSelectedLink = %q, %v; want %q", got, err, want)
+		}
+	}
+}
+
 // TestIsValidManualLink pins down the link shapes the manual-release path
 // accepts. A tracker download endpoint is deliberately not one of them: the
 // client cannot fetch it without the tracker's session, so the file itself
