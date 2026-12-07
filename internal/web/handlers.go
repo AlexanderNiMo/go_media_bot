@@ -1223,7 +1223,7 @@ const maxTorrentUpload = 4 << 20
 // with links.
 //
 // The link is stored on the request row in selected_link; the workflow picks
-// it up on its next poll and calls AddTorrent with it. The workflow is the
+// it up after a wake-up signal or on its next poll. The workflow is the
 // only place that can actually start the download — running qBittorrent's
 // AddTorrent here would race with the workflow's own add and leave two rows
 // tagged with the same request id.
@@ -1262,13 +1262,15 @@ func (s *Server) handleManualRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch {
-	case link == "":
+	if link == "" {
 		s.flash(w, r, "Ручной релиз снят.", "ok")
-	case uploaded:
-		s.flash(w, r, "Файл принят. Workflow подхватит его на ближайшем тике.", "ok")
-	default:
-		s.flash(w, r, "Ссылка сохранена. Workflow подхватит её на ближайшем тике.", "ok")
+	} else if err := s.req.SignalManualRelease(r.Context(), id); err != nil {
+		s.log.Warn("could not wake the workflow for a manual release", "request", id, "error", err)
+		s.flash(w, r, "Релиз сохранён. Workflow подхватит его на ближайшем тике.", "ok")
+	} else if uploaded {
+		s.flash(w, r, "Файл принят. Workflow получил сигнал.", "ok")
+	} else {
+		s.flash(w, r, "Ссылка сохранена. Workflow получил сигнал.", "ok")
 	}
 	s.seeOther(w, r, fmt.Sprintf("/requests/%d", id))
 }

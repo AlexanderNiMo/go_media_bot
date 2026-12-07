@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"go.temporal.io/sdk/activity"
@@ -231,6 +233,45 @@ func (a *Activities) RefreshPlex(ctx context.Context, in RefreshPlexInput) error
 // Indexer
 // ---------------------------------------------------------------------------
 
+// searchMovieFallback broadens an empty movie search to include releases
+// classified outside Movies, such as documentaries.
+func (a *Activities) searchMovieFallback(ctx context.Context, spec domain.MediaSpec, req indexer.SearchRequest) ([]domain.Release, error) {
+	releases, err := a.indexer.Search(ctx, req)
+	if err != nil || len(releases) != 0 || spec.Ref.Type != domain.MediaTypeMovie || spec.Year <= 0 {
+		return releases, err
+	}
+
+	terms := spec.SearchTerms()
+	req.Categories = nil
+	req.IMDBID = ""
+	year := strconv.Itoa(spec.Year)
+	for _, term := range terms {
+		wantTitle := release.Normalise(term)
+		req.Query = term
+		results, err := a.indexer.Search(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		for _, candidate := range results {
+			name := release.Normalise(strings.ReplaceAll(candidate.Title, ",", " "))
+			title, _, found := strings.Cut(name+" ", " "+year+" ")
+			if !found || release.Parse(candidate.Title).Year != spec.Year {
+				continue
+			}
+			for _, alternate := range strings.Split(title, "/") {
+				if strings.TrimSpace(alternate) == wantTitle {
+					releases = append(releases, candidate)
+					break
+				}
+			}
+		}
+		if len(releases) > 0 {
+			return releases, nil
+		}
+	}
+	return nil, nil
+}
+
 // SearchReleases queries the indexer and picks a release.
 //
 // The selection itself is a pure function in the release package, called from
@@ -262,7 +303,7 @@ func (a *Activities) SearchReleases(ctx context.Context, in SearchInput) (Search
 		}, nil
 	}
 
-	releases, err := a.indexer.Search(ctx, req)
+	releases, err := a.searchMovieFallback(ctx, in.Spec, req)
 	if err != nil {
 		// An indexer that refused the request must not be retried in a tight
 		// loop: that is how an IP gets banned rather than merely throttled.

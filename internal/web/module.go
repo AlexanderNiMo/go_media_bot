@@ -48,6 +48,7 @@ type requestService interface {
 	Cancel(ctx context.Context, requestID int64) error
 	Retry(ctx context.Context, in request.RetryInput) (*storage.Request, error)
 	SignalPick(ctx context.Context, requestID int64) error
+	SignalManualRelease(ctx context.Context, requestID int64) error
 }
 
 // New builds the server.

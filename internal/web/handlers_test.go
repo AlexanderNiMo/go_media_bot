@@ -135,6 +135,10 @@ func (s *stubRequests) SignalPick(_ context.Context, requestID int64) error {
 	return nil
 }
 
+func (s *stubRequests) SignalManualRelease(ctx context.Context, requestID int64) error {
+	return s.SignalPick(ctx, requestID)
+}
+
 func dropDatabase(adminDSN, name string) {
 	ctx := context.Background()
 
