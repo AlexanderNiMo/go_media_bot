@@ -388,10 +388,14 @@ func isValidManualLink(s string) bool {
 func (s *Store) PopSelectedLink(ctx context.Context, requestID int64) (string, error) {
 	var link *string
 	err := s.pool.QueryRow(ctx,
-		`UPDATE requests
-		    SET selected_link = NULL, updated_at = now()
-		  WHERE id = $1
-		  RETURNING selected_link`,
+		`WITH previous AS (
+		    SELECT id, selected_link FROM requests WHERE id = $1 FOR UPDATE
+		)
+		UPDATE requests AS r
+		   SET selected_link = NULL, updated_at = now()
+		  FROM previous
+		 WHERE r.id = previous.id
+		 RETURNING previous.selected_link`,
 		requestID).Scan(&link)
 	if err != nil {
 		return "", fmt.Errorf("pop selected link: %w", err)
