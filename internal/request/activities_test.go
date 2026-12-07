@@ -29,7 +29,7 @@ import (
 	"github.com/alex/mediad/internal/tmdb"
 )
 
-func TestActivityLoggerWorkflowID(t *testing.T) {
+func TestActivityLoggerContext(t *testing.T) {
 	var output bytes.Buffer
 	base := slog.New(slog.NewJSONHandler(&output, nil)).With("component", "activities")
 	acts := &Activities{log: base}
@@ -39,7 +39,8 @@ func TestActivityLoggerWorkflowID(t *testing.T) {
 	}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestActivityEnvironment()
-	env.RegisterActivity(writeLog)
+	const activityName = "WriteActivityLog"
+	env.RegisterActivityWithOptions(writeLog, activity.RegisterOptions{Name: activityName})
 	result, err := env.ExecuteActivity(writeLog)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +54,7 @@ func TestActivityLoggerWorkflowID(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &record); err != nil {
 		t.Fatal(err)
 	}
-	if record["workflow_id"] != wantID || record["component"] != "activities" {
+	if record["workflow_id"] != wantID || record["activity_name"] != activityName || record["component"] != "activities" {
 		t.Fatalf("unexpected activity log: %v", record)
 	}
 
