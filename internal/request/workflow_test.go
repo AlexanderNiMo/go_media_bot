@@ -1228,6 +1228,38 @@ func (s *WorkflowSuite) TestPickSignalWakesTheRequest() {
 		"the request waited out its backoff instead of reacting to the pick: picked at %s", pickedAt.Sub(start))
 }
 
+func (s *WorkflowSuite) TestManualLinkSignalWakesPendingSearch() {
+	const link = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+	const hash = "0123456789abcdef0123456789abcdef01234567"
+	s.env.OnActivity("PopManualLink", mock.Anything, mock.Anything).Return("", nil).Once()
+	s.env.OnActivity("PopManualLink", mock.Anything, mock.Anything).Return(link, nil).Once()
+	s.expectNoise()
+	s.expectPlexAbsent()
+	s.env.OnActivity("SearchReleases", mock.Anything, mock.Anything).Return(SearchResult{}, nil).Once()
+
+	var addedAt time.Time
+	s.env.OnActivity("AddTorrent", mock.Anything, mock.MatchedBy(func(in AddTorrentInput) bool {
+		return in.Release.Link() == link
+	})).Return(func(context.Context, AddTorrentInput) (AddTorrentResult, error) {
+		addedAt = s.env.Now()
+		return AddTorrentResult{Hash: hash}, nil
+	}).Once()
+	s.env.OnActivity("CheckDownload", mock.Anything, mock.Anything).
+		Return(CheckDownloadResult{State: DownloadDone, Hash: hash}, nil)
+
+	s.env.RegisterDelayedCallback(func() {
+		s.env.SignalWorkflow(SignalManualRelease, nil)
+	}, 30*time.Minute)
+	start := s.env.Now()
+	s.env.ExecuteWorkflow(Workflow, movieInput())
+
+	var result Result
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.Equal(storage.StateCompleted, result.Outcome)
+	s.Require().False(addedAt.IsZero())
+	s.Less(addedAt.Sub(start), time.Hour)
+}
+
 // TestManualModeNotEnteredForRecentMedia — the manual-mode gate is
 // "released more than two years ago". A 2025 spec in 2026 is recent
 // (2025 > 2024), so the workflow falls through to the normal backoff

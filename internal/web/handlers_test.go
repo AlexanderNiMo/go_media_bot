@@ -1703,6 +1703,9 @@ func TestManualReleaseAcceptsAMagnet(t *testing.T) {
 	if req.SelectedLink != magnet {
 		t.Errorf("selected_link = %q, want %q", req.SelectedLink, magnet)
 	}
+	if got := s.req.(*stubRequests).signaled; len(got) != 1 || got[0] != rid {
+		t.Fatalf("signaled requests = %v, want [%d]", got, rid)
+	}
 }
 
 func TestTelegramAccountMustChangePassword(t *testing.T) {
