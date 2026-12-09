@@ -272,7 +272,7 @@ func TestRefreshSectionPassesPath(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Query().Get("path")
 		gotForce = r.URL.Query().Get("force")
-		_, _ = w.Write([]byte(`{"MediaContainer":{"size":0}}`))
+		w.WriteHeader(http.StatusOK)
 	})
 
 	err := c.RefreshSection(context.Background(), "1", "/media/Movies/The Matrix (1999)")

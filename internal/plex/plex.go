@@ -349,12 +349,7 @@ func (c *Client) RefreshSection(ctx context.Context, sectionKey string, path str
 		params.Set("path", path)
 	}
 
-	var raw struct {
-		MediaContainer struct {
-			Size int `json:"size"`
-		} `json:"MediaContainer"`
-	}
-	return c.get(ctx, "/library/sections/"+sectionKey+"/refresh", params, &raw)
+	return c.get(ctx, "/library/sections/"+sectionKey+"/refresh", params, nil)
 }
 
 // FindSectionFor returns the section a title should live in.
