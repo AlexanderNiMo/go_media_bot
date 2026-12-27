@@ -153,7 +153,7 @@
             {{if .PosterURL}}<img src="{{.PosterURL}}" alt="" loading="lazy">{{end}}
           </td>
           <td role="cell" class="what" data-label=""><a href="{{.Href}}">{{.Title}}</a></td>
-          <td role="cell" data-label="Состояние"><span class="state {{stateClass .State}}">{{stateLabel .State}}</span></td>
+          <td role="cell" data-label="Состояние">{{template "request_list_state" .}}</td>
           <td role="cell" data-label="Итог" class="muted">{{.Detail}}</td>
         </tr>
       {{end}}

@@ -68,10 +68,11 @@ type Request struct {
 
 	State State
 
-	AttemptCount int
-	ErrorStreak  int
-	StallCount   int
-	LastError    string
+	CandidateCount int
+	AttemptCount   int
+	ErrorStreak    int
+	StallCount     int
+	LastError      string
 
 	NextRunAt        *time.Time
 	SearchDeadline   time.Time
@@ -826,7 +827,8 @@ COALESCE(requested_by, 0),
 media_type, tmdb_id, season, title, COALESCE(title_ru, ''),
 COALESCE(original_title, ''), COALESCE(year, 0), COALESCE(poster_path, ''),
 COALESCE(overview, ''), COALESCE(runtime_min, 0),
-in_plex, COALESCE(plex_title, ''), COALESCE(plex_year, 0)`
+in_plex, COALESCE(plex_title, ''), COALESCE(plex_year, 0),
+(SELECT count(*) FROM request_candidates WHERE request_id = request_view.id)`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -854,7 +856,7 @@ func scanRequest(row rowScanner) (*Request, error) {
 		&m.Ref.Type, &m.Ref.TMDBID, &season, &m.Title, &m.TitleRU,
 		&m.OriginalTitle, &m.Year, &r.PosterPath,
 		&r.Overview, &m.RuntimeMin,
-		&r.InPlex, &r.PlexTitle, &r.PlexYear,
+		&r.InPlex, &r.PlexTitle, &r.PlexYear, &r.CandidateCount,
 	)
 	if err != nil {
 		return nil, err

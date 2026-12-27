@@ -701,6 +701,27 @@ func TestOnlyActiveRequestsAreInTheFragment(t *testing.T) {
 	}
 }
 
+func TestRequestListsShowCandidateCount(t *testing.T) {
+	s, store := newTestServer(t)
+	c := signedIn(t, s)
+	id := seedRequest(t, store, storage.StateManual)
+	check := func(want string) {
+		t.Helper()
+		for _, path := range []string{"/requests", "/", "/fragments/active"} {
+			if !strings.Contains(c.body(path), want) {
+				t.Errorf("%s does not show %q", path, want)
+			}
+		}
+	}
+	check("0 кандидатов")
+	if err := store.StoreCandidates(t.Context(), id, []storage.Candidate{
+		{Rank: 1, Title: "Release A"}, {Rank: 2, Title: "Release B"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("2 кандидата")
+}
+
 func TestRequestDetailAndFilters(t *testing.T) {
 	s, store := newTestServer(t)
 	c := signedIn(t, s)
