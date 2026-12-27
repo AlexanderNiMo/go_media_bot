@@ -19,6 +19,8 @@
 {{end}}
 {{end}}
 
+{{define "request_list_state"}}<span class="state {{stateClass .State}}">{{stateLabel .State}}</span>{{with .CandidateText}} <span class="muted">{{.}}</span>{{end}}{{end}}
+
 {{define "bucket_table"}}
 {{/*
   The table of one bucket.
@@ -58,7 +60,7 @@
         <a href="{{.Href}}">{{.Title}}</a>
         {{if .Watchers}}<span class="muted"> · {{.Watchers}}</span>{{end}}
       </td>
-      <td role="cell" data-label="Состояние"><span class="state {{stateClass .State}}">{{stateLabel .State}}</span></td>
+      <td role="cell" data-label="Состояние">{{template "request_list_state" .}}</td>
       {{if $.ShowProgress}}<td role="cell" data-label="Прогресс">{{template "progress" .}}</td>{{end}}
       {{if $.ShowAge}}<td role="cell" data-label="Возраст" class="muted">{{.Age}}</td>{{end}}
       {{if $.ShowAttempts}}<td role="cell" data-label="Попыток" class="muted mono">{{.Attempts}}</td>{{end}}

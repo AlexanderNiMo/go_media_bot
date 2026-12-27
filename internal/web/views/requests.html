@@ -24,7 +24,7 @@
       <tr role="row">
         <td role="cell" data-label="ID" class="muted">{{.ID}}</td>
         <td role="cell" data-label="Что"><a href="{{path $.BasePath "/requests/"}}{{.ID}}">{{.Title}}</a></td>
-        <td role="cell" data-label="Состояние"><span class="state {{stateClass .State}}">{{stateLabel .State}}</span></td>
+        <td role="cell" data-label="Состояние">{{template "request_list_state" .}}</td>
         <td role="cell" data-label="Когда" class="muted">{{.When}}</td>
         <td role="cell" data-label="Кто смотрит" class="muted">{{.Watchers}}</td>
       </tr>

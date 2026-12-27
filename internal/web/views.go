@@ -54,7 +54,8 @@ type requestRow struct {
 	// NeedsPick marks a request that is waiting for somebody to choose a
 	// release. It is the one state that blocks on a person, and the row
 	// says so with an action rather than with a word.
-	NeedsPick bool
+	NeedsPick     bool
+	CandidateText string
 
 	PosterURL    string
 	Year         int
@@ -431,6 +432,9 @@ func rowFor(r *storage.Request, watchers []storage.Watcher, now time.Time, baseP
 		// action, not with a word.
 		NeedsPick: r.State == storage.StateManual,
 		Href:      pathFunc(basePath, fmt.Sprintf("/requests/%d", r.ID)),
+	}
+	if r.CandidateCount > 0 || row.NeedsPick {
+		row.CandidateText = nounCandidate.count(r.CandidateCount)
 	}
 	row.CancelHref = row.Href + "/cancel"
 	row.RetryHref = row.Href + "/retry"
